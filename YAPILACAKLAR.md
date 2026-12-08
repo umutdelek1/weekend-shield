@@ -31,7 +31,7 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
 - [ ] 🤖 Gelen **gerçek** yanıtları (izin alarak, isim olmadan) `SUBMISSION.md` → "Traction / validation" altına yaz. Yanıt gelmezse o bölümü sil: uydurma alıntı yok.
 
 ## D. Video (~15 dk) — HAZIR: `docs/demo.mp4`
-Claude 79 saniyelik bir demo hazırladı (1080p, İngilizce altyazılı, sessiz). Sitenin gerçek arayüzü, 8 Aralık 13:56 UTC'de alınmış canlı Phoenix verileriyle çekildi. Mainnet kontrol raporu da içinde.
+Claude 81 saniyelik bir demo hazırladı (yeni tasarım + geri test sahnesiyle) (1080p, İngilizce altyazılı, sessiz). Sitenin gerçek arayüzü, 8 Aralık 13:56 UTC'de alınmış canlı Phoenix verileriyle çekildi. Mainnet kontrol raporu da içinde.
 - [ ] 👤 `docs/demo.mp4`'ü izle. Beğenmezsen T3'e değiştirtilebilir (`tools/demo-video/`, `compose.py` metinleri).
 - [ ] 👤 (İsteğe bağlı ama güçlü) Canlı hedge yaptıysan telefonda 15–20 sn ekran kaydı: imza → "Hedge confirmed" → Close → makbuz. 6. sahneden sonra ekle (CapCut/Clipchamp) ya da videonun sonuna koy.
 - [ ] 👤 (İsteğe bağlı) `VIDEO_SCRIPT.md`'deki metinle İngilizce seslendirme ekle.
