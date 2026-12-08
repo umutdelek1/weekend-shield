@@ -47231,7 +47231,9 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         const payer = tx?.transaction?.message?.accountKeys?.[0];
         if (!payer) continue;
         const t = await gw.getTrader(payer);
-        if (t.exists && t.availableCollateralUsd >= 6) {
+        if (!(t.exists && t.availableCollateralUsd >= 6)) continue;
+        if (!owner) owner = payer;
+        if (t.positions.some((p) => p.symbol === (resolved[probe] ?? probe) && p.baseUnits < 0)) {
           owner = payer;
           break;
         }

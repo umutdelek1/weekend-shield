@@ -116,7 +116,10 @@ if (!owner && opts.sample) {
       const payer = tx?.transaction?.message?.accountKeys?.[0];
       if (!payer) continue;
       const t = await gw.getTrader(payer);
-      if (t.exists && t.availableCollateralUsd >= 6) { owner = payer; break; }
+      if (!(t.exists && t.availableCollateralUsd >= 6)) continue;
+      if (!owner) owner = payer;
+      // prefer an account that also holds a short on the probe market, so the close can be simulated too
+      if (t.positions.some((p) => p.symbol === (resolved[probe] ?? probe) && p.baseUnits < 0)) { owner = payer; break; }
     }
     if (!owner) return warn("sample trader", "no recent trader with free collateral found; pass your own wallet instead");
     sampleMode = true;
