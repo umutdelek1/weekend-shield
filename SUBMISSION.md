@@ -1,6 +1,6 @@
 # Submission copy (paste into the form)
 
-Fill the two `<…>` placeholders: video URL and receipt URL. Delete any line you can't back with your own live run.
+Fill the `<…>` placeholders: live URL, video URL, receipt URL. Delete any line you can't back with your own live run.
 
 **Project name:** Weekend Shield
 
@@ -10,6 +10,7 @@ One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix p
 **Track / tags:** Perps · Phoenix · Solflare · RWA / tokenized equities
 
 **Links**
+- Live app (open in Solflare or any browser): <LIVE_URL>
 - Code: https://github.com/umutdelek1/weekend-shield
 - Demo video: <VIDEO_URL>
 - Live protection receipt: <RECEIPT_URL> *(only if you ran a live hedge)*

@@ -61,8 +61,10 @@ cp .env.example .env      # set RPC_URL (private RPC recommended)
 npm run typecheck && npm test
 npm run doctor -- <WALLET> # live self-check + simulated hedge, writes doctor-report.txt
 npm start                  # http://localhost:8787
+npm run build:vercel       # rebuild the Vercel function bundle (api/index.mjs) after changing src/
 ```
-Expose over HTTPS (e.g. `cloudflared tunnel --url http://localhost:8787`), set `PUBLIC_BASE_URL`, and open
+**Hosted:** importing the repo on Vercel needs no settings (`vercel.json`); `/doctor.html` runs the live check in the browser.
+**Local:** expose over HTTPS (e.g. `cloudflared tunnel --url http://localhost:8787`), set `PUBLIC_BASE_URL`, and open
 `https://solflare.com/ul/v1/browse/<encoded-url>?ref=<encoded-url>` on your phone.
 
 ## API

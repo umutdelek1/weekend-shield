@@ -15,7 +15,10 @@ npm test            # 44 test geçmeli
 ```
 xStock mint adresleri **artık dolu** (`config\xstocks.json`, Solflare'in doğrulanmış token sayfalarından kontrol edildi).
 
-## 2. Otomatik kontrol — TEK KOMUT (5 dk)
+## 2. Otomatik kontrol (5 dk)
+**En kolayı (kurulum yok):** Vercel'e yayınladıysanız `https://<adresiniz>/doctor.html` açın, cüzdan adresinizi yapıştırın, **Run** → rapor ekranda, **Copy report** ile kopyalanır. Ayrıntı: `YAPILACAKLAR.md` A bölümü.
+
+**Komut satırından:**
 ```powershell
 npm run doctor -- <SOLFLARE_CÜZDAN_ADRESİNİZ>
 ```

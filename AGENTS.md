@@ -21,14 +21,14 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 > The full shared checklist for the owner (Umut) and the agent, with who does what, is **`YAPILACAKLAR.md`** (Turkish). Keep its checkboxes up to date.
 
 1. `npm install && npm test`
-2. **`npm run doctor -- <WALLET_ADDRESS>`** checks every live assumption against mainnet and writes `doctor-report.txt`:
+2. **`<LIVE_URL>/doctor.html`** (or `npm run doctor -- <WALLET_ADDRESS>`) checks every live assumption against mainnet and writes `doctor-report.txt`:
    - RPC and the six mints (exist, Token-2022, Jupiter price)
    - Phoenix market symbols and status strings, orderbook mid, perp/xStock basis
    - funding (units, interval, sign) and 60 days of 1h candles
    - wallet holdings, Phoenix account, position-history API
    - **on-chain simulation** of a $1 deposit and a $10 hedge (nothing is signed or sent)
 3. Fix every FAIL/WARN. Likely spots are listed in §6.
-4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Then `npm start` → tunnel (`cloudflared tunnel --url http://localhost:8787`) → set `PUBLIC_BASE_URL` in `.env` → open the printed Solflare link on the phone → hedge about $10–20 → close it → open the receipt page and copy its URL.
+4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/<encoded LIVE_URL>?ref=<encoded LIVE_URL>` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
 5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul / 18:00 UTC at the latest**.
 
 ## 4. Hard rules (do not break)
@@ -50,13 +50,14 @@ src/phoenix.ts  EVERY Rise SDK call (gateway interface + RisePhoenixGateway). Mo
 src/solana.ts   JSON-RPC reads (token balances), Jupiter Price v3, relay of signed tx
 src/tx.ts       unsigned v0 tx with @solana/kit, 1232-byte check
 src/server.ts   node:http server, static web/ + JSON API (handlers() is unit-tested with a fake gateway)
-src/doctor.ts   live self-check (npm run doctor)
+src/doctor.ts   live self-check library (runDoctor); CLI: src/doctor-cli.ts; web: web/doctor.html
+src/vercel-entry.ts  Vercel function entry -> api/index.mjs (bundle)
 src/config.ts   env + config/xstocks.json
 web/            no-build front-end: index.html + app.js (main), receipt.html + receipt.js (shareable receipt)
 test/           vitest: core.test.ts, server.test.ts
 ```
 **API:**
-- GET: `/api/config`, `/api/holdings?owner`, `/api/market?symbol`, `/api/positions?owner` (adds coverage %, liquidation distance, wallet USDC), `/api/replay`, `/api/weekend-stats?symbol&weeks`, `/api/receipts?owner`, `/api/receipt?owner&id`, `/api/reminder.ics?symbol`
+- GET: `/api/config`, `/api/doctor?owner`, `/api/holdings?owner`, `/api/market?symbol`, `/api/positions?owner` (adds coverage %, liquidation distance, wallet USDC), `/api/replay`, `/api/weekend-stats?symbol&weeks`, `/api/receipts?owner`, `/api/receipt?owner&id`, `/api/reminder.ics?symbol`
 - POST: `/api/build-hedge {owner,symbol,notionalUsd,leverage,withDeposit?}`, `/api/build-unwind {owner,symbol}`, `/api/build-collateral {owner,direction,usd}`, `/api/send {signedTx}`
 - A margin shortfall without `withDeposit` returns `400 {error, data:{needDepositUsd}}`. The UI then offers "Add $N USDC and hedge" (one approval, or two if the transaction is too big).
 
@@ -76,22 +77,30 @@ test/           vitest: core.test.ts, server.test.ts
 - Mark price is approximated by the orderbook mid.
 - `ASSUMED_MMR = 0.05` is used for the liquidation-distance estimate; the SDK's `estimatedLiquidationPriceUsd` overrides it when present.
 
-## 7. Commands
+## 7. Deployment (Vercel)
+- `vercel.json`: static site = `web/`, one function = `api/index.mjs`, rewrite `/api/*` → function (`?__path=`), `config/**` included.
+- `api/index.mjs` is a **prebuilt esbuild bundle** of `src/vercel-entry.ts` (Vercel does not compile our TS).
+  **After any change in `src/`, run `npm run build:vercel` and commit `api/index.mjs`**, or production keeps running the old code.
+- The project is linked to GitHub, so every push to `main` deploys to production. Env vars are optional (defaults in `src/config.ts`). A private `RPC_URL` is recommended under load.
+- Live check without installing anything: `<LIVE_URL>/doctor.html` (same checks as `npm run doctor`, via `GET /api/doctor?owner=`).
+
+## 8. Commands
 ```bash
 npm install
 npm test                    # vitest, 44 tests
 npx tsc --noEmit -p .       # typecheck
 npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
 npm start                   # http://localhost:8787  (env: see .env.example)
+npm run build:vercel        # rebuild api/index.mjs after changing src/
 ```
 
-## 8. Deliberately out of scope (roadmap)
+## 9. Deliberately out of scope (roadmap)
 - Earnings calendar: no reliable free source; wrong dates would mislead users.
 - Auto-unwind through a delegated key: needs a careful permission design.
 - Wallet Standard support for wallets beyond Solflare / `window.solana`.
 - Revenue: a builder/referral fee where the venue supports it.
 
-## 9. Definition of done for the hackathon
+## 10. Definition of done for the hackathon
 - [ ] `npm run doctor` has no FAIL
 - [ ] One real hedge opened and closed on mainnet, receipt URL saved (or, if the owner cannot trade on Phoenix, the doctor's simulation shown and **labelled as a simulation**)
 - [ ] Video ≤ 3 min uploaded (unlisted is fine)
