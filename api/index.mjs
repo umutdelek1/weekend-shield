@@ -5494,7 +5494,8 @@ var hedgeSummary = (symbol3, s2, leverage, funding) => {
     `Open a SHORT of ${s2.qty.toPrecision(4)} ${symbol3} perp (~${fmtUsd(s2.notionalUsd)}) on Phoenix, isolated margin ${fmtUsd(s2.marginUsd)} at ${leverage}x.`,
     `If ${symbol3} rises about ${(s2.liqDistance * 100).toFixed(0)}% (to ~${fmtUsd(s2.estLiqPrice)}), this short could be liquidated and you lose the ${fmtUsd(s2.marginUsd)} margin; your xStock gains offset most of it. There is no stop-loss by design.`,
     funding ? `Funding over one weekend (~${WEEKEND_HOURS}h), from the last 30 days: ${fundingWords(funding)}.` : "Funding history unavailable; funding can cost or pay you while the hedge is open.",
-    `Worst fill price accepted: ${fmtUsd(s2.limitPrice)}. Protection is partial: the perp and the xStock can move differently (basis), and the hedge does nothing once closed.`
+    `Worst fill price accepted: ${fmtUsd(s2.limitPrice)}. If the order book cannot fill all of it at that price, the order fills only partly: the hedge is then smaller (same margin, so more cushion), and your hedge list shows the real size.`,
+    "Protection is partial: the perp and the xStock can move differently (basis), and the hedge does nothing once closed."
   ];
   return lines.join("\n");
 };
@@ -5583,18 +5584,22 @@ var nextEarnings = (list, now = Date.now()) => {
 };
 var earningsWindow = (e4) => {
   const d = dayStart(e4.date);
-  const prevWeekday = (t) => {
+  const prevSession = (t) => {
     let x = t - DAY;
-    while ([0, 6].includes(new Date(x).getUTCDay())) x -= DAY;
+    while (!isUsTradingDay(x) && x > t - 10 * DAY) x -= DAY;
     return x;
   };
-  const nextWeekday = (t) => {
+  const nextSession = (t) => {
     let x = t + DAY;
-    while ([0, 6].includes(new Date(x).getUTCDay())) x += DAY;
+    while (!isUsTradingDay(x) && x < t + 10 * DAY) x += DAY;
     return x;
   };
-  if (e4.time === "amc") return { protectBy: usCloseUtc(d), gapAt: usOpenUtc(nextWeekday(d)) };
-  return { protectBy: usCloseUtc(prevWeekday(d)), gapAt: usOpenUtc(d) };
+  if (e4.time === "amc") {
+    const day2 = isUsTradingDay(d) ? d : prevSession(d);
+    return { protectBy: usSessionCloseUtc(day2), gapAt: usOpenUtc(nextSession(day2)) };
+  }
+  const day = isUsTradingDay(d) ? d : nextSession(d);
+  return { protectBy: usSessionCloseUtc(prevSession(day)), gapAt: usOpenUtc(day) };
 };
 var earningsInfo = (e4, now = Date.now()) => {
   if (!e4) return null;
@@ -47800,7 +47805,10 @@ var handlers = (d) => {
       // default strategy shown on the card (the page recomputes it live with the sliders)
       backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour }),
       // highest leverage whose liquidation cushion the worst weekend high used at most 60% of
-      suggested: suggestLeverage(gaps, d.cfg.maxLeverage)
+      suggested: suggestLeverage(gaps, d.cfg.maxLeverage),
+      // for /api/compare: funding for a short per $1k over one weekend (this window's mean) and the next report
+      fundingPer1k: rates.length ? fundingCostRange(1e3, fundingStats(rates), void 0, interval).expected : null,
+      earnings: earningsInfo(m?.nextEarnings ?? null, now)
     };
     return body;
   };
@@ -47821,7 +47829,7 @@ var handlers = (d) => {
     const syms = d.cfg.xstocks.map((x) => x.phoenix.toUpperCase()).filter((s2, i, a) => allowed(s2) && a.indexOf(s2) === i);
     const row = async (sym) => {
       try {
-        const [m, st] = await Promise.all([market(sym), weekendStats(sym, 8)]);
+        const st = await weekendStats(sym, 8);
         const x = xstockFor(sym);
         return {
           symbol: sym,
@@ -47831,10 +47839,10 @@ var handlers = (d) => {
           meanAbsGapPct: st.stats?.meanAbsGapPct ?? null,
           worstDownPct: st.stats?.worstDownPct ?? null,
           worstUpPct: st.stats?.worstUpPct ?? null,
-          lastGapPct: m.lastWeekendGap?.gapPct ?? null,
-          fundingPer1k: m.weekendCostPer1kUsd?.expected ?? null,
+          lastGapPct: st.gaps[0]?.gapPct ?? null,
+          fundingPer1k: st.fundingPer1k,
           suggestedLeverage: st.suggested.leverage,
-          earnings: m.earnings ? { date: m.earnings.date, soon: m.earnings.soon } : null
+          earnings: st.earnings ? { date: st.earnings.date, soon: st.earnings.soon } : null
         };
       } catch (e4) {
         return { symbol: sym, error: e4.message };

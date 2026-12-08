@@ -198,6 +198,7 @@ describe("wallet risk and xStock comparison", () => {
     const c = (await handlers(mkDeps()).compare()) as { rows: { symbol: string; suggestedLeverage: number }[] };
     expect(c.rows.map((r) => r.symbol)).toEqual(["NVDA"]);
     expect(c.rows[0]!.suggestedLeverage).toBe(3);
+    expect(typeof (c.rows[0] as unknown as { fundingPer1k: number }).fundingPer1k).toBe("number");
   });
   it("weekend-stats includes the suggested leverage", async () => {
     const s = await handlers(mkDeps()).weekendStats("NVDA", 8);

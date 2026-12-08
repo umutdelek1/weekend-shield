@@ -330,3 +330,22 @@ describe("US market calendar", () => {
     expect(new Date(icsReminder("NVDA", Date.UTC(2027, 0, 13, 12)).at).toISOString()).toBe("2027-01-19T14:45:00.000Z");
   });
 });
+
+describe("earnings window follows the NYSE calendar", () => {
+  it("after-close report on Christmas Eve: protect by the 13:00 ET early close, gap prints Monday", async () => {
+    const { earningsWindow } = await import("../src/core.js");
+    const w = earningsWindow({ date: "2026-12-24", time: "amc" });
+    expect(new Date(w.protectBy).toISOString()).toBe("2026-12-24T18:00:00.000Z");
+    expect(new Date(w.gapAt).toISOString()).toBe("2026-12-28T14:30:00.000Z");
+  });
+  it("before-open report after MLK Day: protect by Friday's close, gap prints Tuesday", async () => {
+    const { earningsWindow } = await import("../src/core.js");
+    const w = earningsWindow({ date: "2027-01-19", time: "bmo" });
+    expect(new Date(w.protectBy).toISOString()).toBe("2027-01-15T21:00:00.000Z");
+    expect(new Date(w.gapAt).toISOString()).toBe("2027-01-19T14:30:00.000Z");
+  });
+  it("says plainly that a thin book can fill the hedge only partly", async () => {
+    const { hedgeSummary, sizeHedge } = await import("../src/core.js");
+    expect(hedgeSummary("NVDA", sizeHedge(500, 2, 200, 50), 2, null)).toMatch(/fills only partly: the hedge is then smaller/);
+  });
+});

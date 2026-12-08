@@ -139,7 +139,7 @@ async function loadCompare() {
         <td class="pos">${pct(r.worstUpPct, 1)}</td>
         <td>${earn(r.fundingPer1k)}</td>
         <td>${r.suggestedLeverage}x</td></tr>`).join("")}</tbody></table></div>
-      <p class="small muted">Funding: + means a short earned it (last 30 days; can change). Suggested = highest leverage whose liquidation cushion the worst weekend high used at most 60% of.</p>`;
+      <p class="small muted">Funding: + means a short earned it (average over the same 8 weeks; can change). Suggested = highest leverage whose liquidation cushion the worst weekend high used at most 60% of.</p>`;
     box.querySelectorAll("tr.click").forEach((tr) => {
       const go = () => {
         const sym = tr.dataset.sym;
@@ -302,7 +302,7 @@ async function renderHolding(el, h) {
     if (!pending) return;
     try {
       const r = await signAndSend(pending.tx);
-      el.querySelector(".summary").innerHTML = `${r.confirmed ? "✅ Hedge confirmed on chain." : "Hedge sent (not confirmed yet)."} <a href="${r.explorer}" target="_blank" rel="noopener">View on Solscan</a>.<br>${reminderLink(h.phoenix)} so you remember to close it after Monday's open.`;
+      el.querySelector(".summary").innerHTML = `${r.confirmed ? "✅ Hedge confirmed on chain." : "Hedge sent (not confirmed yet)."} <a href="${r.explorer}" target="_blank" rel="noopener">View on Solscan</a>. Its filled size appears under <b>Your Phoenix account &amp; hedges</b> below.<br>${reminderLink(h.phoenix)} so you remember to close it after the reopen.`;
       setTimeout(loadPositions, 4000);
     } catch (e) { log(`Hedge failed: ${friendly(e.message)}`); }
     pending = null;

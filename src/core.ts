@@ -391,7 +391,8 @@ export const hedgeSummary = (symbol: string, s: HedgeSizing, leverage: number, f
     funding
       ? `Funding over one weekend (~${WEEKEND_HOURS}h), from the last 30 days: ${fundingWords(funding)}.`
       : "Funding history unavailable; funding can cost or pay you while the hedge is open.",
-    `Worst fill price accepted: ${fmtUsd(s.limitPrice)}. Protection is partial: the perp and the xStock can move differently (basis), and the hedge does nothing once closed.`,
+    `Worst fill price accepted: ${fmtUsd(s.limitPrice)}. If the order book cannot fill all of it at that price, the order fills only partly: the hedge is then smaller (same margin, so more cushion), and your hedge list shows the real size.`,
+    "Protection is partial: the perp and the xStock can move differently (basis), and the hedge does nothing once closed.",
   ];
   return lines.join("\n");
 };
@@ -536,14 +537,22 @@ export const nextEarnings = (list: EarningsDate[], now = Date.now()): EarningsDa
   return ok.find((e) => earningsWindow(e).gapAt > now) ?? null;
 };
 
-/** Last US close before the report (protect by then) and the US open where the gap prints. Weekends skipped. */
+/**
+ * Last US session close before the report (protect by then) and the US open where the gap prints.
+ * Follows the NYSE calendar: weekends, holidays and early closes (13:00 ET) are skipped/honoured.
+ */
 export const earningsWindow = (e: EarningsDate): { protectBy: number; gapAt: number } => {
   const d = dayStart(e.date);
-  const prevWeekday = (t: number) => { let x = t - DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x -= DAY; return x; };
-  const nextWeekday = (t: number) => { let x = t + DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x += DAY; return x; };
-  if (e.time === "amc") return { protectBy: usCloseUtc(d), gapAt: usOpenUtc(nextWeekday(d)) };
-  // bmo, or unknown time: assume the earliest risk (before the open on the report day)
-  return { protectBy: usCloseUtc(prevWeekday(d)), gapAt: usOpenUtc(d) };
+  const prevSession = (t: number) => { let x = t - DAY; while (!isUsTradingDay(x) && x > t - 10 * DAY) x -= DAY; return x; };
+  const nextSession = (t: number) => { let x = t + DAY; while (!isUsTradingDay(x) && x < t + 10 * DAY) x += DAY; return x; };
+  if (e.time === "amc") {
+    // reported after the close of its day (or of the last session before it, if that day is a holiday)
+    const day = isUsTradingDay(d) ? d : prevSession(d);
+    return { protectBy: usSessionCloseUtc(day), gapAt: usOpenUtc(nextSession(day)) };
+  }
+  // bmo, or unknown time: assume the earliest risk (before the open of the report day's session)
+  const day = isUsTradingDay(d) ? d : nextSession(d);
+  return { protectBy: usSessionCloseUtc(prevSession(day)), gapAt: usOpenUtc(day) };
 };
 
 export const earningsInfo = (e: EarningsDate | null, now = Date.now()) => {

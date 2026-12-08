@@ -283,6 +283,9 @@ export const handlers = (d: Deps) => {
       backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour }),
       // highest leverage whose liquidation cushion the worst weekend high used at most 60% of
       suggested: suggestLeverage(gaps, d.cfg.maxLeverage),
+      // for /api/compare: funding for a short per $1k over one weekend (this window's mean) and the next report
+      fundingPer1k: rates.length ? fundingCostRange(1000, fundingStats(rates), undefined, interval).expected : null,
+      earnings: earningsInfo(m?.nextEarnings ?? null, now),
     };
     return body;
   };
@@ -306,18 +309,19 @@ export const handlers = (d: Deps) => {
   const compareCache = memo<unknown>(10 * 60_000);
   const compare = () => compareCache("all", async () => {
     const syms = d.cfg.xstocks.map((x) => x.phoenix.toUpperCase()).filter((s, i, a) => allowed(s) && a.indexOf(s) === i);
+    // weekend-stats alone carries every column (one Phoenix fetch set per symbol instead of two)
     const row = async (sym: string) => {
       try {
-        const [m, st] = await Promise.all([market(sym), weekendStats(sym, 8)]);
+        const st = await weekendStats(sym, 8);
         const x = xstockFor(sym);
         return {
           symbol: sym, xstock: x?.xstock ?? sym, name: x?.name ?? sym,
           weekends: st.stats?.weekends ?? 0, meanAbsGapPct: st.stats?.meanAbsGapPct ?? null,
           worstDownPct: st.stats?.worstDownPct ?? null, worstUpPct: st.stats?.worstUpPct ?? null,
-          lastGapPct: m.lastWeekendGap?.gapPct ?? null,
-          fundingPer1k: m.weekendCostPer1kUsd?.expected ?? null,
+          lastGapPct: st.gaps[0]?.gapPct ?? null,
+          fundingPer1k: st.fundingPer1k,
           suggestedLeverage: st.suggested.leverage,
-          earnings: m.earnings ? { date: m.earnings.date, soon: m.earnings.soon } : null,
+          earnings: st.earnings ? { date: st.earnings.date, soon: st.earnings.soon } : null,
         };
       } catch (e) {
         return { symbol: sym, error: (e as Error).message };
@@ -326,6 +330,7 @@ export const handlers = (d: Deps) => {
     // three symbols at a time: fast on a cold cache, still gentle on the Phoenix API rate limit
     const rows: Awaited<ReturnType<typeof row>>[] = [];
     for (let i = 0; i < syms.length; i += 3) rows.push(...(await Promise.all(syms.slice(i, i + 3).map(row))));
+    // (Phoenix 429s are retried with backoff inside the gateway)
     return { rows, at: Date.now() };
   });
 
