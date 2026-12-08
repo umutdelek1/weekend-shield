@@ -2,7 +2,7 @@
 
 Son teslim: **9 Aralık 00:00 İstanbul** (= 8 Aralık 16:00 ET). Hedef: **21:00'de teslim edilmiş olsun.**
 Etiketler: 👤 = sadece Umut yapabilir (cüzdan, telefon, ses, hesap) · 🤖 = T3 yapabilir · 🤝 = birlikte.
-Teknik bağlam ve kurallar: `AGENTS.md`. **T3: başlamadan `git pull`** (Claude 8 Aralık öğleden sonra da `main`e push etti). İşaretlemek için `[ ]` → `[x]`.
+Teknik bağlam ve kurallar: `AGENTS.md`. **T3'e verilecek hazır mesajlar: `T3_GOREVLER.md`.** **T3: başlamadan `git pull`** (Claude 8 Aralık öğleden sonra da `main`e push etti). İşaretlemek için `[ ]` → `[x]`.
 
 ---
 
