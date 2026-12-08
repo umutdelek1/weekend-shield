@@ -20,6 +20,16 @@ function friendly(msg) {
   return m;
 }
 
+const sharedGets = new Map();
+/** GET with in-page de-duplication (60 s): the exposure card and the holding cards reuse the same responses. */
+function shared(path) {
+  const hit = sharedGets.get(path);
+  if (hit && Date.now() - hit.at < 60_000) return hit.p;
+  const p = api(path).catch((e) => { sharedGets.delete(path); throw e; });
+  sharedGets.set(path, { at: Date.now(), p });
+  return p;
+}
+
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
@@ -97,13 +107,70 @@ async function watch(addr) {
 }
 $("#watchForm").onsubmit = (ev) => { ev.preventDefault(); watch($("#watchAddr").value); };
 
-/** Whole-wallet weekend exposure, from /api/risk (sums every past weekend across holdings). */
+/** Mirror of core.portfolioRisk (src/core.ts, unit-tested; also served as GET /api/risk). Per weekend, summed across holdings. */
+function portfolioRisk(items, o) {
+  const totalUsd = items.reduce((s, x) => s + x.valueUsd, 0);
+  const weeks = new Map();
+  const perItem = items.map((x) => {
+    const notional = Math.min(o.maxNotionalUsd, x.valueUsd * o.ratio);
+    let worstLossUsd = 0;
+    for (const g of x.gaps) {
+      const day = new Date(g.reopenTime).toISOString().slice(0, 10);
+      const w = weeks.get(day) ?? { reopenTime: g.reopenTime, unhedged: 0, hedged: 0 };
+      const un = (x.valueUsd * g.gapPct) / 100;
+      w.unhedged += un; w.hedged += un - (notional * g.gapPct) / 100;
+      weeks.set(day, w);
+      worstLossUsd = Math.min(worstLossUsd, un);
+    }
+    return { symbol: x.symbol, xstock: x.xstock, valueUsd: x.valueUsd, sharePct: totalUsd > 0 ? (x.valueUsd / totalUsd) * 100 : 0, notionalUsd: notional, worstLossUsd };
+  });
+  const rows = [...weeks.values()];
+  const worst = rows.reduce((m, r) => (r.unhedged < m.unhedged ? r : m), rows[0] ?? { reopenTime: 0, unhedged: 0, hedged: 0 });
+  const hedgeNotionalUsd = perItem.reduce((s, x) => s + x.notionalUsd, 0);
+  return {
+    totalUsd, weekends: rows.length, ratio: o.ratio, leverage: o.leverage, hedgeNotionalUsd, marginUsd: hedgeNotionalUsd / o.leverage,
+    worstWeekend: { reopenTime: worst.reopenTime, unhedgedUsd: Math.min(0, worst.unhedged), hedgedUsd: Math.min(0, worst.hedged) },
+    downWeekends: rows.filter((r) => r.unhedged < 0).length,
+    items: perItem.sort((a, b) => a.worstLossUsd - b.worstLossUsd),
+  };
+}
+
+/** Whole-wallet weekend exposure, computed in the page from the same (edge-cached) data the holding cards load. */
 async function loadRisk() {
   const box = $("#riskSummary");
   box.innerHTML = `<div class="card muted small">Checking this wallet's weekend exposure…</div>`;
+  const forOwner = owner;
   try {
-    const { portfolio: p } = await api(`/api/risk?owner=${owner}`);
-    if (!p || p.totalUsd < 1) { box.innerHTML = ""; return; } // nothing held, or only dust
+    const { holdings } = await shared(`/api/holdings?owner=${owner}`);
+    const real = holdings.filter((h) => !h.demo);
+    if (!real.length) { box.innerHTML = ""; return; }
+    // Draw as each holding's data arrives (cold caches can take a while); a failed holding doesn't block the rest.
+    const rows = [];
+    let failed = 0;
+    const draw = () => {
+      if (owner !== forOwner) return; // the user switched wallets meanwhile
+      const pending = real.length - rows.length - failed;
+      if (!rows.length) { box.innerHTML = `<div class="card muted small">Checking this wallet's weekend exposure… (0/${real.length} holdings)</div>`; return; }
+      drawRisk(box, rows, pending, failed);
+    };
+    draw();
+    await Promise.all(real.map(async (h) => {
+      try {
+        const [m, st] = await Promise.all([shared(`/api/market?symbol=${h.phoenix}`), shared(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`)]);
+        const price = m.xstockPrice ?? m.markPrice;
+        rows.push({ symbol: h.phoenix, xstock: h.xstock, valueUsd: h.amount * price, gaps: st.gaps ?? [], suggested: st.suggested?.leverage ?? 2 });
+      } catch { failed++; }
+      draw();
+    }));
+    if (!rows.length) box.innerHTML = `<div class="card muted small">Weekend exposure unavailable right now (market data did not load). Try Refresh.</div>`;
+  } catch (e) { box.innerHTML = `<div class="card muted small">Weekend exposure unavailable: ${esc(e.message)}</div>`; }
+}
+
+function drawRisk(box, rows, pending, failed) {
+  {
+    // one leverage for the whole wallet: the most conservative per-holding suggestion
+    const p = portfolioRisk(rows, { ratio: 0.5, leverage: Math.min(2, ...rows.map((r) => r.suggested)), maxNotionalUsd: cfg.caps?.maxNotionalUsd ?? 2000 });
+    if (p.totalUsd < 1 && !pending) { box.innerHTML = ""; return; } // only dust
     const day = p.worstWeekend.reopenTime ? new Date(p.worstWeekend.reopenTime).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
     const top = p.items[0];
     const mine = !!wallet;
@@ -117,9 +184,11 @@ async function loadRisk() {
           <div><span>Margin to protect it all (${Math.round(p.ratio * 100)}% at ${p.leverage}x)</span><b>${usd(p.marginUsd)}</b> USDC</div>
         </div>
         <p class="small muted">Down on ${p.downWeekends} of ${p.weekends} weekends.${top && p.items.length > 1 ? ` Biggest gap risk: <b>${esc(top.xstock)}</b> (${top.sharePct.toFixed(0)}% of the wallet, worst weekend ${usd(top.worstLossUsd)}).` : ""} Phoenix perp prices; ignores funding, fees and basis.${p.items.some((x) => x.notionalUsd < x.valueUsd * p.ratio - 0.01) ? " Hedge size is capped per position." : ""}</p>
+        ${pending ? `<p class="small muted">Loading ${pending} more holding${pending > 1 ? "s" : ""}… (numbers update as they arrive)</p>` : ""}
+        ${failed ? `<p class="small muted">${failed} holding${failed > 1 ? "s" : ""} could not be loaded and ${failed > 1 ? "are" : "is"} not included.</p>` : ""}
         ${mine ? `<p class="small">Protect each holding below. The suggested leverage is the highest that kept a safe liquidation cushion through every one of those weekends.</p>` : ""}
       </div>`;
-  } catch (e) { box.innerHTML = `<div class="card muted small">Weekend exposure unavailable: ${esc(e.message)}</div>`; }
+  }
 }
 
 /** All supported xStocks side by side (public data, cached at the edge). */
@@ -155,7 +224,7 @@ async function loadCompare() {
 }
 
 async function loadHoldings() {
-  const { holdings } = await api(`/api/holdings?owner=${owner}`);
+  const { holdings } = await shared(`/api/holdings?owner=${owner}`);
   const box = $("#holdings");
   box.innerHTML = holdings.length ? "" : `<div class="card muted">No supported xStocks found in this wallet.</div>`;
   for (const h of holdings) {
@@ -169,7 +238,7 @@ async function loadHoldings() {
 }
 
 async function renderHolding(el, h) {
-  const m = await api(`/api/market?symbol=${h.phoenix}`);
+  const m = await shared(`/api/market?symbol=${h.phoenix}`);
   const price = m.xstockPrice ?? m.markPrice;
   if (h.demoUsd && price > 0) h.amount = Math.round((h.demoUsd / price) * 1000) / 1000;
   const value = h.amount * price;
@@ -249,7 +318,7 @@ async function renderHolding(el, h) {
     const b = box.querySelector(".useSuggest");
     if (b) b.onclick = () => { lev.value = String(s.leverage); lev.dispatchEvent(new Event("input")); };
   };
-  api(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); drawSuggest(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
+  shared(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); drawSuggest(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
   ratio.oninput = lev.oninput = () => { upd(); drawStats(); drawSuggest(); }; upd();
   const ep = el.querySelector(".earnPreset");
   if (ep) ep.onclick = () => {
@@ -518,7 +587,7 @@ weekendClock(); setInterval(weekendClock, 60_000);
 // Hero: last weekend's real gaps (cached public market data).
 (async () => {
   const box = $("#heroGaps");
-  const rows = await Promise.all(["TSLA", "NVDA", "SPY"].map((s) => api(`/api/market?symbol=${s}`).then((m) => ({ s, g: m.lastWeekendGap?.gapPct })).catch(() => null)));
+  const rows = await Promise.all(["TSLA", "NVDA", "SPY"].map((s) => shared(`/api/market?symbol=${s}`).then((m) => ({ s, g: m.lastWeekendGap?.gapPct })).catch(() => null)));
   const ok = rows.filter((r) => r && Number.isFinite(r.g));
   if (!ok.length) return;
   box.innerHTML = `<span class="hgLabel">Last weekend, Fri close → Mon open (Phoenix perps)</span>` +
