@@ -6,6 +6,13 @@ Teknik bağlam ve kurallar: `AGENTS.md`. **T3'e verilecek hazır mesajlar: `T3_G
 
 ---
 
+## 8 Aralık akşam — Claude'un eklediği/düzelttiği (canlıda, 77 test)
+- Cüzdan bağlama canlıda bozuktu (publicnode "Request blocked") → düzeltildi, yedek RPC'ye geçiyor.
+- Yeni: cüzdan hafta sonu risk kartı · `/?wallet=ADRES` ile herhangi bir cüzdanı salt okunur inceleme (paylaşılabilir link) · önerilen kaldıraç (tek dokunuş) · "Which xStock gaps the most?" tablosu.
+- NYSE tatil/erken kapanış takvimi (Noel: 24 Ara Perşembe 13:00 ET kapanış, 28 Ara Pazartesi açılış → ~92 saat) · bilanço uyarısı ve hatırlatıcılar takvime uyuyor.
+- "Close hedge" artık dokunulan hedge'i kapatıyor · kısmi dolum özette açıkça yazıyor.
+- Teslimden hemen önce siteyi bir kez aç: karşılaştırma tablosu önbelleğe girer (soğukta ~13 sn).
+
 ## A. Canlı kontrol (~5 dk) — KURULUM YOK
 Canlı uygulama: **https://weekend-shield.vercel.app** (Vercel'de yayında, `main`'e her push otomatik yayınlanır).
 Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek bir Phoenix hesabıyla **hedge açma ve kapatma simülasyonları "would succeed"**. Ayrıntı: `AGENTS.md` §2.
@@ -27,7 +34,10 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
 
 ## C. Gerçek kullanıcı kanıtı (paralel, 30–60 dk)
 - [ ] 👤 3–5 xStock sahibine sayfayı ya da ekran görüntüsünü göster (Solflare / xStocks / Phoenix Discord'ları, X)
-  - Örnek mesaj: "I built a one-tap weekend hedge for xStocks holders (Phoenix perp, signed in Solflare). Would you use it before earnings? What would stop you?"
+  - Hazır mesajlar (kopyala-yapıştır, İngilizce):
+    - **xStocks sahiplerine (X / Discord):** "Holding NVDAx/TSLAx on Solana? The token trades all weekend, the stock doesn't. I built Weekend Shield: paste your wallet and see what the last 8 weekend gaps would have cost you, then hedge it with one Phoenix perp short signed in Solflare. Read-only check: https://weekend-shield.vercel.app/?wallet=<YOUR_ADDRESS> — would you use this before earnings or the Christmas long weekend? What would stop you?"
+    - **Phoenix kullanıcılarına:** "Built on Phoenix equity perps: Weekend Shield sizes an isolated short against the xStocks you actually hold (no naked shorts, ≤3x, no stop by design), suggests the leverage that survived the last 8 weekends, and gives a receipt from Phoenix's position history. Christmas is a ~92h gap (US close Thu Dec 24 1pm ET → Mon Dec 28). Feedback welcome: https://weekend-shield.vercel.app"
+  - Yanıtları (izin alarak) Claude'a yapıştır; isimsiz, kelimesi kelimesine olmadan `SUBMISSION.md`'ye yazılır.
 - [ ] 🤖 Gelen **gerçek** yanıtları (izin alarak, isim olmadan) `SUBMISSION.md` → "Traction / validation" altına yaz. Yanıt gelmezse o bölümü sil: uydurma alıntı yok.
 
 ## D. Video (~15 dk) — HAZIR: `docs/demo.mp4`
