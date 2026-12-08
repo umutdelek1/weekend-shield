@@ -235,3 +235,37 @@ describe("earnings (Phoenix metadata)", () => {
     expect(icsEarnings("NVDA", { date: "2027-02-24", time: "amc" }, now).ics).toContain("DTSTART:20270224T200000Z");
   });
 });
+
+describe("parseTrader (real Phoenix snapshot shape, Dec 8 2026)", () => {
+  it("reads signed base lots, entry from virtual quote, -1 liquidation as none, isolated uPnL", async () => {
+    const { parseTrader } = await import("../src/phoenix.js");
+    const subs = [
+      {
+        subaccountIndex: 0, collateral: "73293178",
+        margin: { withdrawableQuoteCollateral: { value: 52567066, decimals: 6, ui: "52.567066" }, unrealizedPnl: { ui: "-0.11" },
+          positions: { AAPL: { liquidationPrice: { value: -1, decimals: 0, ui: "-1" } } } },
+        positions: [
+          { symbol: "AAPL", basePositionLots: "9", virtualQuotePositionLots: "-3133620" },
+          { symbol: "ADA", basePositionLots: "-4", virtualQuotePositionLots: "1035840" },
+        ],
+      },
+      {
+        subaccountIndex: 3, collateral: "250000000",
+        margin: { unrealizedPnl: { ui: "1.90" }, positions: { NVDA: { liquidationPrice: { ui: "193.50" } } } },
+        positions: [{ symbol: "NVDA", basePositionLots: "-2750", virtualQuotePositionLots: "365090000" }],
+      },
+    ];
+    const t = parseTrader(subs as never, { AAPL: 3, ADA: 0, NVDA: 3 });
+    expect(t.availableCollateralUsd).toBeCloseTo(52.567066);
+    const nvda = t.positions.find((p) => p.symbol === "NVDA")!;
+    expect(nvda.baseUnits).toBeCloseTo(-2.75);
+    expect(nvda.entryPriceUsd).toBeCloseTo(132.76, 1);
+    expect(nvda.liquidationPriceUsd).toBeCloseTo(193.5);
+    expect(nvda.unrealizedPnlUsd).toBeCloseTo(1.9);
+    const aapl = t.positions.find((p) => p.symbol === "AAPL")!;
+    expect(aapl.baseUnits).toBeCloseTo(0.009);
+    expect(aapl.liquidationPriceUsd).toBeNull();
+    expect(aapl.unrealizedPnlUsd).toBeNull(); // shared cross account: per-position uPnL unknown
+    expect(t.positions).toHaveLength(3);
+  });
+});

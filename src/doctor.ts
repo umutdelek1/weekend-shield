@@ -136,8 +136,8 @@ if (owner) {
       const snap = await client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: cfg.traderPdaIndex });
       const subs = (snap as unknown as { snapshot: { subaccounts: Record<string, unknown>[] } }).snapshot.subaccounts ?? [];
       ok("trader snapshot shape", `${subs.length} subaccounts; keys of first: ${Object.keys(subs[0] ?? {}).join(", ")}`);
-      const withPos = subs.find((s) => JSON.stringify(s).length > 200) ?? subs[0];
-      if (withPos) out(`      raw subaccount: ${short(withPos, 2500)}`);
+      const row = subs.flatMap((s) => (Array.isArray(s.positions) ? (s.positions as unknown[]) : []))[0];
+      if (row) out(`      first position row: ${short(row, 700)}`);
     });
     await step("Phoenix account", async () => {
       const t = await gw.getTrader(owner);

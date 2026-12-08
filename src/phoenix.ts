@@ -158,7 +158,8 @@ export class RisePhoenixGateway implements PhoenixGateway {
     } catch {
       return { exists: false, availableCollateralUsd: 0, positions: [] };
     }
-    return parseTrader(subs);
+    const dec = Object.fromEntries((await this.markets()).map((m) => [m.symbol, m.baseLotsDecimals]));
+    return parseTrader(subs, dec);
   }
 
   async buildHedgeIxs(p: { owner: string; market: MarketInfo; qty: number; limitPrice: number; transferAmount: number }) {
@@ -224,30 +225,43 @@ export class RisePhoenixGateway implements PhoenixGateway {
   }
 }
 
+type Amt = string | number | { ui?: string; value?: number; decimals?: number } | null | undefined;
 interface RawSub {
   subaccountIndex: number;
   collateral: string;
-  margin?: { withdrawableQuoteCollateral?: unknown; positions?: Record<string, { liquidationPrice?: unknown; unrealizedPnl?: unknown }> };
-  positions?: { symbol: string; basePositionUnits?: string; entryPriceUsd?: string }[];
+  margin?: {
+    withdrawableQuoteCollateral?: Amt;
+    unrealizedPnl?: Amt;
+    positions?: Record<string, { liquidationPrice?: Amt; positionValue?: Amt }>;
+  };
+  // Verified live Dec 8 2026: an ARRAY of rows; basePositionUnits / entryPriceUsd are optional and usually absent,
+  // basePositionLots (signed) and virtualQuotePositionLots are always present.
+  positions?: { symbol: string; basePositionLots?: string; basePositionUnits?: string; entryPriceUsd?: string; virtualQuotePositionLots?: string }[];
 }
 
-/** Pure: trader snapshot -> hedge-relevant view. */
-export const parseTrader = (subs: RawSub[]): TraderView => {
+/** Pure: trader snapshot -> hedge-relevant view. `lotsDecimals[symbol]` converts base lots to units. */
+export const parseTrader = (subs: RawSub[], lotsDecimals: Record<string, number> = {}): TraderView => {
   const positions: HedgePosition[] = [];
   let available = 0;
   for (const s of subs) {
     if (s.subaccountIndex === 0) available = num(s.margin?.withdrawableQuoteCollateral) ?? (num(s.collateral) ?? 0) / QUOTE_LOTS_PER_USD;
-    for (const p of s.positions ?? []) {
-      const u = num(p.basePositionUnits);
+    const rows = Array.isArray(s.positions) ? s.positions : [];
+    for (const p of rows) {
+      const dec = lotsDecimals[p.symbol];
+      const u = num(p.basePositionUnits) ?? (dec !== undefined ? (num(p.basePositionLots) ?? 0) / 10 ** dec : null);
       if (!u) continue;
       const m = s.margin?.positions?.[p.symbol];
+      const vq = num(p.virtualQuotePositionLots);
+      const entry = num(p.entryPriceUsd) ?? (vq !== null ? Math.abs(vq) / QUOTE_LOTS_PER_USD / Math.abs(u) : null);
+      const liq = num(m?.liquidationPrice);
       positions.push({
         symbol: p.symbol,
         subaccountIndex: s.subaccountIndex,
         baseUnits: u,
-        entryPriceUsd: num(p.entryPriceUsd),
-        liquidationPriceUsd: num(m?.liquidationPrice),
-        unrealizedPnlUsd: num(m?.unrealizedPnl),
+        entryPriceUsd: entry,
+        liquidationPriceUsd: liq !== null && liq > 0 ? liq : null,
+        // exact for isolated subaccounts (one position each); unknown for the shared cross account
+        unrealizedPnlUsd: rows.length === 1 ? num(s.margin?.unrealizedPnl) : null,
       });
     }
   }

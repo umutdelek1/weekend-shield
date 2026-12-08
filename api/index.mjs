@@ -46952,7 +46952,8 @@ var RisePhoenixGateway = class {
     } catch {
       return { exists: false, availableCollateralUsd: 0, positions: [] };
     }
-    return parseTrader(subs);
+    const dec2 = Object.fromEntries((await this.markets()).map((m) => [m.symbol, m.baseLotsDecimals]));
+    return parseTrader(subs, dec2);
   }
   async buildHedgeIxs(p) {
     const params = { tickSize: p.market.tickSize, baseLotsDecimals: p.market.baseLotsDecimals };
@@ -47011,22 +47012,28 @@ var RisePhoenixGateway = class {
     return ixs;
   }
 };
-var parseTrader = (subs) => {
+var parseTrader = (subs, lotsDecimals = {}) => {
   const positions = [];
   let available = 0;
   for (const s2 of subs) {
     if (s2.subaccountIndex === 0) available = num(s2.margin?.withdrawableQuoteCollateral) ?? (num(s2.collateral) ?? 0) / QUOTE_LOTS_PER_USD3;
-    for (const p of s2.positions ?? []) {
-      const u = num(p.basePositionUnits);
+    const rows = Array.isArray(s2.positions) ? s2.positions : [];
+    for (const p of rows) {
+      const dec2 = lotsDecimals[p.symbol];
+      const u = num(p.basePositionUnits) ?? (dec2 !== void 0 ? (num(p.basePositionLots) ?? 0) / 10 ** dec2 : null);
       if (!u) continue;
       const m = s2.margin?.positions?.[p.symbol];
+      const vq = num(p.virtualQuotePositionLots);
+      const entry = num(p.entryPriceUsd) ?? (vq !== null ? Math.abs(vq) / QUOTE_LOTS_PER_USD3 / Math.abs(u) : null);
+      const liq = num(m?.liquidationPrice);
       positions.push({
         symbol: p.symbol,
         subaccountIndex: s2.subaccountIndex,
         baseUnits: u,
-        entryPriceUsd: num(p.entryPriceUsd),
-        liquidationPriceUsd: num(m?.liquidationPrice),
-        unrealizedPnlUsd: num(m?.unrealizedPnl)
+        entryPriceUsd: entry,
+        liquidationPriceUsd: liq !== null && liq > 0 ? liq : null,
+        // exact for isolated subaccounts (one position each); unknown for the shared cross account
+        unrealizedPnlUsd: rows.length === 1 ? num(s2.margin?.unrealizedPnl) : null
       });
     }
   }
@@ -47230,8 +47237,8 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         const snap = await client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: cfg.traderPdaIndex });
         const subs = snap.snapshot.subaccounts ?? [];
         ok("trader snapshot shape", `${subs.length} subaccounts; keys of first: ${Object.keys(subs[0] ?? {}).join(", ")}`);
-        const withPos = subs.find((s2) => JSON.stringify(s2).length > 200) ?? subs[0];
-        if (withPos) out(`      raw subaccount: ${short(withPos, 2500)}`);
+        const row = subs.flatMap((s2) => Array.isArray(s2.positions) ? s2.positions : [])[0];
+        if (row) out(`      first position row: ${short(row, 700)}`);
       });
       await step("Phoenix account", async () => {
         const t = await gw.getTrader(owner);
