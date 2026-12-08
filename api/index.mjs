@@ -46966,7 +46966,10 @@ var RisePhoenixGateway = class {
       // IOC within the limit; may fill partially (the hedge is then smaller, margin unchanged). For a sell this is the lowest acceptable price.
       maxPriceInTicks: Number(orderPriceUsdToTicksWithMarketParams(dec(p.limitPrice, 6), params, Side.Ask)),
       transferAmount: p.transferAmount,
-      pdaIndex: this.pdaIndex
+      pdaIndex: this.pdaIndex,
+      // Verified live Dec 8 2026: without this, Phoenix rejects the isolated hedge when the user also has a cross position
+      // on the same asset ("Cross margin position already exists"). The no-naked-short check counts every subaccount.
+      allowCrossAndIsolatedForAsset: true
       // No greaterTrigger/lessTrigger: no stop by design (a stop would remove the hedge in the gap it exists for).
     };
     const res = await this.client.api.orders().placeIsolatedMarketOrderEnhanced(request);
@@ -47223,6 +47226,13 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         (h.length ? ok : warn)("wallet holdings", h.length ? h.map((x) => `${x.xstock} ${x.amount}`).join(", ") : "no supported xStock in this wallet (hedging will be refused: buy a little NVDAx first)");
       });
       let collateral = 0;
+      await step("trader snapshot shape", async () => {
+        const snap = await client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: cfg.traderPdaIndex });
+        const subs = snap.snapshot.subaccounts ?? [];
+        ok("trader snapshot shape", `${subs.length} subaccounts; keys of first: ${Object.keys(subs[0] ?? {}).join(", ")}`);
+        const withPos = subs.find((s2) => JSON.stringify(s2).length > 200) ?? subs[0];
+        if (withPos) out(`      raw subaccount: ${short(withPos, 2500)}`);
+      });
       await step("Phoenix account", async () => {
         const t = await gw.getTrader(owner);
         collateral = t.availableCollateralUsd;

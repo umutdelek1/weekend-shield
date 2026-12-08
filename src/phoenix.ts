@@ -174,6 +174,9 @@ export class RisePhoenixGateway implements PhoenixGateway {
       maxPriceInTicks: Number(orderPriceUsdToTicksWithMarketParams(dec(p.limitPrice, 6), params, Side.Ask)),
       transferAmount: p.transferAmount,
       pdaIndex: this.pdaIndex,
+      // Verified live Dec 8 2026: without this, Phoenix rejects the isolated hedge when the user also has a cross position
+      // on the same asset ("Cross margin position already exists"). The no-naked-short check counts every subaccount.
+      allowCrossAndIsolatedForAsset: true,
       // No greaterTrigger/lessTrigger: no stop by design (a stop would remove the hedge in the gap it exists for).
     };
     const res = await this.client.api.orders().placeIsolatedMarketOrderEnhanced(request as never);

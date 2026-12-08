@@ -132,6 +132,13 @@ if (owner) {
       (h.length ? ok : warn)("wallet holdings", h.length ? h.map((x) => `${x.xstock} ${x.amount}`).join(", ") : "no supported xStock in this wallet (hedging will be refused: buy a little NVDAx first)");
     });
     let collateral = 0;
+    await step("trader snapshot shape", async () => {
+      const snap = await client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: cfg.traderPdaIndex });
+      const subs = (snap as unknown as { snapshot: { subaccounts: Record<string, unknown>[] } }).snapshot.subaccounts ?? [];
+      ok("trader snapshot shape", `${subs.length} subaccounts; keys of first: ${Object.keys(subs[0] ?? {}).join(", ")}`);
+      const withPos = subs.find((s) => JSON.stringify(s).length > 200) ?? subs[0];
+      if (withPos) out(`      raw subaccount: ${short(withPos, 2500)}`);
+    });
     await step("Phoenix account", async () => {
       const t = await gw.getTrader(owner);
       collateral = t.availableCollateralUsd;
