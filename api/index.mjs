@@ -47259,6 +47259,18 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         else warn("SIMULATED $1 deposit", `${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)} (expected if the wallet has no USDC)
         ${(sim.value.logs ?? []).slice(-8).join("\n        ")}`);
       });
+      await step("SIMULATED close of an existing short (not signed, not sent)", async () => {
+        const m = await gw.getMarket(probe);
+        const t = await gw.getTrader(owner);
+        const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
+        if (!pos) return ok("SIMULATED close", `no open ${m.symbol} short on this account; skipped`);
+        const ixs = await gw.buildUnwindIxs({ owner, market: m, position: pos, limitPrice: m.markPrice * (1 + cfg.slippageBps / 1e4) });
+        const { tx, size } = await buildUnsignedTx(rpc, ixs, address(owner));
+        const sim = await rpcCall(cfg.rpcUrl, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
+        if (sim.value.err === null) ok("SIMULATED close", `${m.symbol} short ${pos.baseUnits} (subaccount ${pos.subaccountIndex}): ${ixs.length} ixs, ${size} bytes, ${sim.value.unitsConsumed ?? "?"} CU \u2014 would succeed`);
+        else fail("SIMULATED close", `${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)}
+        ${(sim.value.logs ?? []).slice(-10).join("\n        ")}`);
+      });
       await step("SIMULATED $10 hedge (not signed, not sent)", async () => {
         const m = await gw.getMarket(probe);
         const s2 = sizeHedge(10, 2, m.markPrice, cfg.slippageBps);
