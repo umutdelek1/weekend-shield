@@ -1,5 +1,7 @@
 # Weekend Shield
 
+**Live:** https://weekend-shield.vercel.app · **Live check:** https://weekend-shield.vercel.app/doctor.html
+
 **One-tap weekend and earnings-gap protection for people who hold tokenized stocks on Solana — inside Solflare, signed by you.**
 
 > You hold NVDAx. It's Friday 15:55 in New York. The market closes for 65 hours and NVIDIA can gap on Monday.
@@ -32,8 +34,9 @@ UI rendered with **sample data** (live data needs a mainnet run, see `npm run do
 6. **Close hedge**: a reduce-only buy closes the isolated short and moves its margin back to your Phoenix account. **Deposit / Withdraw** moves USDC between your wallet and Phoenix from the same page. Each open hedge shows how much of your shares it covers and how far price is from its liquidation, with a warning if you sold shares (hedge now larger than the holding) or price nears liquidation.
 7. **Replay last weekend**: unhedged vs hedged P&L over last weekend's gap.
 8. **Last 8 weekends** (per holding): a small gap chart, average / worst moves, the loss a 100 % hedge would have avoided per $1k, and — for the leverage you picked — on how many of those weekends the short would have been liquidated, measured from the **highest mark during the weekend** (not just the Monday open). Friday close / Monday open are US daylight-time aware.
-9. **Monday reminder**: after a hedge is sent (and on every open hedge) a one-tap `.ics` calendar event for Monday US open + 15 min: "close your hedge?". Works on iOS/Android calendars, no account, no bot.
-10. **Protection receipts**: every closed hedge gets a shareable page (`/receipt.html?owner=&id=`) built only from Phoenix's public position history — entry/exit, realized P&L, funding, fees, net, weekends covered, and an estimate of what the same-size shares did, i.e. "shares + hedge together". Nothing is stored by Weekend Shield; anyone can verify it.
+9. **Earnings**: the next report date and timing (before open / after close) from Phoenix market metadata, a warning banner in the final week, and a "remind me before earnings" calendar event set one hour before the last US close ahead of the gap.
+10. **Monday reminder**: after a hedge is sent (and on every open hedge) a one-tap `.ics` calendar event for Monday US open + 15 min: "close your hedge?". Works on iOS/Android calendars, no account, no bot.
+11. **Protection receipts**: every closed hedge gets a shareable page (`/receipt.html?owner=&id=`) built only from Phoenix's public position history — entry/exit, realized P&L, funding, fees, net, weekends covered, and an estimate of what the same-size shares did, i.e. "shares + hedge together". Nothing is stored by Weekend Shield; anyone can verify it.
 
 ## On-chain vs off-chain
 | On-chain (always signed by the user's wallet) | Off-chain (read-only) |
@@ -48,7 +51,7 @@ The server holds **no keys**, never signs, and only builds unsigned transactions
 - Partial protection only: perp vs xStock basis, funding, fill slippage, and the perp can be liquidated in a very large up-move (you keep the xStock gain, but lose that margin).
 - Requires a Phoenix trader account (created once at phoenix.trade) and USDC in the wallet or in Phoenix.
 - Phoenix must list the equity perp. xStock mints in `config/xstocks.json` were checked against Solflare's verified token pages. With no matching holding, a read-only `DEMO` card is shown; hedging is disabled for it.
-- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (44 tests). Points that need live confirmation are marked `TODO(live)`; **`npm run doctor -- <wallet>` checks all of them against mainnet** (symbols, status strings, funding units/interval, candle units, position-history API) and **simulates a $10 hedge transaction on-chain without signing or sending it**.
+- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (47 tests). Points that need live confirmation are marked `TODO(live)`; **`/doctor.html` (or `npm run doctor -- <wallet>`) checks all of them against mainnet**; on Dec 8 it reported 0 failures, and on-chain simulations of the hedge and the close with a real Phoenix account "would succeed" (symbols, status strings, funding units/interval, candle units, position-history API) and **simulates a $10 hedge transaction on-chain without signing or sending it**.
 - Availability follows the terms of Phoenix Perpetuals and xStocks; the page asks the user to confirm eligibility. Not investment advice.
 
 Built during Dec 1–8 2026 for the Solana perps hackathon.
@@ -101,7 +104,6 @@ npm run build:vercel       # rebuild the Vercel function bundle (api/index.mjs) 
 - Geofencing is a self-attestation checkbox in this MVP.
 
 ## Roadmap
-1. Earnings calendar: "NVDA reports Wednesday after close — protect?" prompts.
-2. Optional auto-unwind at Monday open through a narrowly scoped, revocable delegated key (user opt-in).
-3. Wallet Standard support beyond Solflare; more xStocks as Phoenix lists more equity perps.
-4. Revenue: a small builder/referral fee on hedge volume where the venue supports it — the product only earns when it protects someone.
+1. Optional auto-unwind at Monday open through a narrowly scoped, revocable delegated key (user opt-in).
+2. Wallet Standard support beyond Solflare; more xStocks as Phoenix lists more equity perps.
+3. Revenue: a small builder/referral fee on hedge volume where the venue supports it — the product only earns when it protects someone.

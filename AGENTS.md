@@ -8,27 +8,30 @@ Read this first. It is the single source of truth for status, rules and next ste
 Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (global). The judges ask: *could this be a real product people will actually use?* (real user and problem, working end-to-end demo, why Solana, execution quality). Partners: Phoenix, Solflare, World.
 **Deadline: Dec 8 2026, 16:00 ET (21:00 UTC).**
 
-## 2. Current status (Dec 8 2026)
+## 2. Current status (Dec 8 2026, ~14:10 Istanbul)
 | Area | Status |
 |---|---|
-| Code | Feature-complete MVP. `npx tsc --noEmit -p .` clean. `npx vitest run`: **44/44 pass** |
-| Live mainnet run | **NOT YET DONE.** All Phoenix calls are typechecked against `@ellipsis-labs/rise@0.13.0` and mocked in tests, never executed against mainnet |
-| xStock mints | Filled and cross-checked with Solflare's verified token pages (`config/xstocks.json`) |
+| Live app | **https://weekend-shield.vercel.app** (Vercel project `weekend-shield`, team `umut-28c4`, auto-deploys every push to `main`) |
+| Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **47/47 pass** |
+| Live verification (mainnet, via `/api/doctor?sample=1`) | **0 FAIL.** RPC, the six mints, Phoenix markets (`NVDA`, `TSLA`, … plain symbols, status `active`), funding (1h, timestamps in s, positive = longs pay shorts), candles (ms, mark fields, 8/8 weekends), trader snapshot, position history. **On-chain simulations with a real Phoenix account:** $10 isolated hedge ✅ would succeed (~0.75M CU, 670 B); reduce-only close ✅ would succeed (~0.36M CU); $1 deposit builds and runs up to the balance check (the sample wallet had no USDC) |
+| Bugs found by live checks and fixed | (1) snapshot positions come as signed `basePositionLots`, not `basePositionUnits`; (2) the close tx needed a compute-budget ix (200k default too low); (3) isolated orders need `allowCrossAndIsolatedForAsset` when a cross position exists |
+| Not yet done by a human | A real **signed** hedge and close with the owner's wallet, then the receipt, the video and the submission |
+| xStock mints | Verified on chain (Token-2022), Jupiter prices OK (GOOGLx has no Jupiter price; the mark price is used as fallback) |
 | UI | Checked with Playwright and sample data (`docs/*.png` = **sample data, not real results**) |
-| Docs | README (EN), BENIOKU.md (TR, step-by-step for the owner), SUBMISSION.md (form copy), VIDEO_SCRIPT.md (demo script) |
+| Docs | README (EN), BENIOKU.md (TR), YAPILACAKLAR.md (shared checklist), SUBMISSION.md (form copy), VIDEO_SCRIPT.md |
 
 ## 3. Immediate next steps (in order)
 > The full shared checklist for the owner (Umut) and the agent, with who does what, is **`YAPILACAKLAR.md`** (Turkish). Keep its checkboxes up to date.
 
 1. `npm install && npm test`
-2. **`<LIVE_URL>/doctor.html`** (or `npm run doctor -- <WALLET_ADDRESS>`) checks every live assumption against mainnet and writes `doctor-report.txt`:
+2. **https://weekend-shield.vercel.app/doctor.html** (or `npm run doctor -- <WALLET_ADDRESS>`) checks every live assumption against mainnet and writes `doctor-report.txt`:
    - RPC and the six mints (exist, Token-2022, Jupiter price)
    - Phoenix market symbols and status strings, orderbook mid, perp/xStock basis
    - funding (units, interval, sign) and 60 days of 1h candles
    - wallet holdings, Phoenix account, position-history API
    - **on-chain simulation** of a $1 deposit and a $10 hedge (nothing is signed or sent)
 3. Fix every FAIL/WARN. Likely spots are listed in §6.
-4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/<encoded LIVE_URL>?ref=<encoded LIVE_URL>` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
+4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekend-shield.vercel.app?ref=https%3A%2F%2Fweekend-shield.vercel.app` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
 5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul / 18:00 UTC at the latest**.
 
 ## 4. Hard rules (do not break)
@@ -68,26 +71,24 @@ test/           vitest: core.test.ts, server.test.ts
 - `api.orders().placeIsolatedMarketOrderEnhanced`
 - `ixs.buildPlaceMarketOrder` (ReduceOnly packet), `ixs.buildTransferCollateralChildToParent`, `ixs.buildDepositIxs` / `buildWithdrawIxs`
 
-## 6. Known uncertainties (`grep -rn "TODO(live)" src`)
-- Phoenix symbol naming: the resolver tries `SYM`, `SYM-PERP`, `SYMPERP`, `SYM-USD`, `SYMX`. The doctor prints all real symbols.
-- `marketStatus` strings: hedging is blocked only on /clos|halt|pause|settl|delist/.
-- Funding: timestamp units, interval and **sign convention** (positive is assumed to mean longs pay shorts). The doctor prints raw points.
-- Isolated order `side` strings ("sell") and whether the child→parent sweep succeeds in the same transaction as the close.
-- Transaction size: deposit + hedge may exceed 1232 bytes. This is handled by falling back to two approvals.
+## 6. Remaining uncertainties (`grep -rn "TODO(live)" src`)
+- The child→parent margin sweep after closing an **isolated** hedge has not been simulated yet (only cross-account closes were). Verify on the first real close: the margin should return to subaccount 0.
+- Deposit + hedge never fit one transaction (746 B + 670 B > 1232 B). The UI therefore always uses two approvals; this is expected.
 - Mark price is approximated by the orderbook mid.
 - `ASSUMED_MMR = 0.05` is used for the liquidation-distance estimate; the SDK's `estimatedLiquidationPriceUsd` overrides it when present.
+- Real data point: Phoenix's NVDA perp reopened about **+33.7%** above Friday's close on Mon Nov 23 2026. A 3x short would have been liquidated, a 2x short would not. The app reports this from Phoenix candles; do not present it as the NVDA stock's move without checking.
 
 ## 7. Deployment (Vercel)
 - `vercel.json`: static site = `web/`, one function = `api/index.mjs`, rewrite `/api/*` → function (`?__path=`), `config/**` included.
 - `api/index.mjs` is a **prebuilt esbuild bundle** of `src/vercel-entry.ts` (Vercel does not compile our TS).
   **After any change in `src/`, run `npm run build:vercel` and commit `api/index.mjs`**, or production keeps running the old code.
 - The project is linked to GitHub, so every push to `main` deploys to production. Env vars are optional (defaults in `src/config.ts`). A private `RPC_URL` is recommended under load.
-- Live check without installing anything: `<LIVE_URL>/doctor.html` (same checks as `npm run doctor`, via `GET /api/doctor?owner=`).
+- Live check without installing anything: `https://weekend-shield.vercel.app/doctor.html` (same checks as `npm run doctor`, via `GET /api/doctor?owner=`).
 
 ## 8. Commands
 ```bash
 npm install
-npm test                    # vitest, 44 tests
+npm test                    # vitest, 47 tests
 npx tsc --noEmit -p .       # typecheck
 npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
 npm start                   # http://localhost:8787  (env: see .env.example)

@@ -6,23 +6,19 @@ Teknik bağlam ve kurallar: `AGENTS.md`. İşaretlemek için `[ ]` → `[x]`.
 
 ---
 
-## A. Yayına alma ve canlı kontrol (hemen, ~10 dk) — KURULUM YOK
-- [ ] 👤 Vercel'e yayınla (tek sefer, ~1 dk): https://vercel.com/new → **Import** `umutdelek1/weekend-shield` → hiçbir ayarı değiştirme (hepsi `vercel.json`'da) → **Deploy**. Çıkan adresi (ör. `https://weekend-shield.vercel.app`) buraya yaz: `CANLI_URL = ……………`
-  - (Ya da Claude'a "Vercel'e sen yayınla" de; onayınla o yapar.)
-  - Bundan sonra `main`'e her push otomatik yayınlanır.
-  - Link açılınca Vercel girişi istiyorsa: Project → Settings → Deployment Protection → Vercel Authentication **kapalı** (jüri de açabilmeli).
-- [ ] 👤 Telefonda/bilgisayarda `CANLI_URL/doctor.html` aç → Solflare **adresini** yapıştır (seed/özel anahtar asla) → **Run**
+## A. Canlı kontrol (~5 dk) — KURULUM YOK
+Canlı uygulama: **https://weekend-shield.vercel.app** (Vercel'de yayında, `main`'e her push otomatik yayınlanır).
+Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek bir Phoenix hesabıyla **hedge açma ve kapatma simülasyonları "would succeed"**. Ayrıntı: `AGENTS.md` §2.
+- [ ] 👤 https://weekend-shield.vercel.app/doctor.html aç → kendi Solflare **adresini** yapıştır (seed/özel anahtar asla) → **Run**
 - [ ] 🤝 Sonuç:
-  - "All checks passed" ya da sadece beklenen WARN'lar → B'ye geç.
-  - FAIL var → **Copy report** → T3'e ya da Claude'a ver. T3 `AGENTS.md` §6'ya göre düzeltir → `npm test` + `npx tsc --noEmit -p .` + **`npm run build:vercel`** → commit + push → Vercel otomatik yayınlar → doctor'ı tekrar çalıştır.
-- Beklenen, sorun olmayan WARN'lar: "no supported xStock" (henüz NVDAx yoksa), "expected without USDC".
-- Yerel alternatif (Vercel olmadan): `npm install && npm run doctor -- <ADRES>` ve B'de tünel adımı.
+  - 0 FAIL → B'ye geç. Beklenen WARN'lar: "no supported xStock" (henüz NVDAx yoksa), "SIMULATED $1 deposit … expected" (cüzdanda USDC yoksa), "GOOGLx Jupiter price".
+  - FAIL var → **Copy report** → T3'e ya da Claude'a ver. T3: düzelt → `npm test` + `npx tsc --noEmit -p .` + **`npm run build:vercel`** → commit + push → ~1 dk sonra yayında → doctor'ı tekrar çalıştır.
 
 ## B. Canlı hedge (~30 dk)
 - [ ] 👤 phoenix.trade'i Solflare cüzdanıyla bir kez aç, hesap oluştur (Phoenix'in kullanım şartları ve bölge kuralları geçerli)
 - [ ] 👤 Cüzdanda: ~15 $ NVDAx (Solflare → Swap) + ~20 USDC + işlem ücreti için biraz SOL
-- [ ] 🤖 Solflare linkini oluştur: `https://solflare.com/ul/v1/browse/<CANLI_URL'nin encodeURIComponent hali>?ref=<aynısı>` ve Umut'a ver (Vercel yoksa: `npm start` + `cloudflared tunnel --url http://localhost:8787`, konsoldaki link)
-- [ ] 👤 Linki telefonda aç (Solflare uygulama içi tarayıcısında açılır) → risk kutusu → Connect → NVDAx kartı: oran %100, kaldıraç 2x → Reduce weekend risk → (gerekirse "Add $N USDC and hedge") → özeti oku → Sign → Solflare'de onayla
+- [ ] 👤 Telefonda şu linki aç (Solflare uygulama içi tarayıcısında açılır):
+  `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekend-shield.vercel.app?ref=https%3A%2F%2Fweekend-shield.vercel.app` → risk kutusu → Connect → NVDAx kartı: oran %100, kaldıraç 2x → Reduce weekend risk → (gerekirse "Add $N USDC and hedge") → özeti oku → Sign → Solflare'de onayla
 - [ ] 👤 Solscan linkinin açıldığını gör. "📅 Add a Monday-open reminder" linkine dokun
 - [ ] 👤 2–3 dk sonra Close hedge → onayla → "Protection receipts" → **Open receipt** → linki kopyala
 - [ ] 🤖 Makbuz linkini `SUBMISSION.md` → `<RECEIPT_URL>` yerine yaz
@@ -44,18 +40,18 @@ Teknik bağlam ve kurallar: `AGENTS.md`. İşaretlemek için `[ ]` → `[x]`.
 ## E. Teslim (~20 dk, en geç 21:00)
 - [ ] 🤖 `SUBMISSION.md`'de `<…>` kalmadığını kontrol et; her cümle doğru mu bak
 - [ ] 🤖 Son değişiklikleri commit + push et (`.env` ve `doctor-report.txt` gitmesin)
-- [ ] 🤖 `SUBMISSION.md` → `<LIVE_URL>` yerine `CANLI_URL` yaz
-- [ ] 👤 Hackathon sayfasında formu doldur: metinler `SUBMISSION.md`'den, kod linki https://github.com/umutdelek1/weekend-shield, canlı link `CANLI_URL`
+- [ ] 👤 Hackathon sayfasında formu doldur: metinler `SUBMISSION.md`'den, kod https://github.com/umutdelek1/weekend-shield, canlı link https://weekend-shield.vercel.app
 - [ ] 👤 Teslimin onay e-postasını/ekranını kaydet
 
 ## F. İsteğe bağlı (vakit kalırsa)
 - [ ] 🤖 6–8 slaytlık kısa sunum: problem → çözüm → ekranlar → neden Solana → güvenlik önlemleri → yol haritası
+- [ ] 🤖 Kapatılan **izole** hedge'in teminatının ana hesaba (subaccount 0) döndüğünü doğrula (`AGENTS.md` §6, ilk madde)
 - [ ] 🤖 README'ye gerçek ekran görüntüleri ekle (canlı testten sonra; `docs/*-sample-data.png` örnek veridir)
 
 ## Saat planı
 | İstanbul | İş |
 |---|---|
-| 13:45–14:00 | A |
+| hemen | A |
 | 14:00–15:00 | B |
 | 15:00–17:00 | C (paralel) + B'de çıkan düzeltmeler |
 | 17:00–20:00 | D |

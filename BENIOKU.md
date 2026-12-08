@@ -11,12 +11,12 @@ cd C:\yol\weekend-shield
 npm install
 Copy-Item .env.example .env
 notepad .env        # RPC_URL = özel mainnet RPC (Helius ücretsiz plan yeterli). DEMO_MODE=1 kalsın.
-npm test            # 44 test geçmeli
+npm test            # 47 test geçmeli
 ```
 xStock mint adresleri **artık dolu** (`config\xstocks.json`, Solflare'in doğrulanmış token sayfalarından kontrol edildi).
 
 ## 2. Otomatik kontrol (5 dk)
-**En kolayı (kurulum yok):** Vercel'e yayınladıysanız `https://<adresiniz>/doctor.html` açın, cüzdan adresinizi yapıştırın, **Run** → rapor ekranda, **Copy report** ile kopyalanır. Ayrıntı: `YAPILACAKLAR.md` A bölümü.
+**En kolayı (kurulum yok):** https://weekend-shield.vercel.app/doctor.html açın, cüzdan adresinizi yapıştırın, **Run** → rapor ekranda, **Copy report** ile kopyalanır. Ayrıntı: `YAPILACAKLAR.md` A bölümü.
 
 **Komut satırından:**
 ```powershell
