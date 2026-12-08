@@ -565,3 +565,68 @@ export const icsEarnings = (symbol: string, e: EarningsDate, now = Date.now(), u
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
+
+// ---------------------------------------------------------------- backtest
+
+/** Average funding % per hour inside [from, to); null if no points there. Timestamps in s or ms. */
+export const avgFundingPctPerHour = (rates: FundingPoint[], from: number, to: number, intervalHours = 1): number | null => {
+  const inWin = rates.filter((r) => { const t = Number(r.timestamp) < 1e12 ? Number(r.timestamp) * 1000 : Number(r.timestamp); return t >= from && t < to; });
+  if (!inWin.length) return null;
+  return inWin.reduce((s, r) => s + Number(r.fundingRatePercentage), 0) / inWin.length / intervalHours;
+};
+
+export interface BacktestRow { reopenTime: number; gapPct: number; unhedged: number; hedgePnl: number; funding: number; fees: number; hedged: number; liquidated: boolean; fundingEstimated: boolean }
+
+/**
+ * "Hedge every weekend" on a $holding position: short notional = holding * ratio at `leverage`, opened at Friday close,
+ * closed at Monday open. Funding: positive rate = shorts earn (Phoenix). A short is liquidated if the weekend high reached
+ * the liquidation move; then the hedge loses its margin (notional / leverage). Fees: taker on open and close.
+ */
+export const backtestWeekends = (
+  gaps: (WeekendGap & { fundingPctPerHour?: number | null })[],
+  o: { holdingUsd?: number; ratio: number; leverage: number; takerFee?: number; fallbackFundingPctPerHour?: number },
+) => {
+  const holding = o.holdingUsd ?? 1000;
+  const N = holding * o.ratio;
+  const liqMove = (1 / o.leverage - ASSUMED_MMR) * 100;
+  const fee = o.takerFee ?? 0.00035;
+  const rows: BacktestRow[] = gaps.map((g) => {
+    const hours = (g.reopenTime - g.fridayCloseTime) / HOUR;
+    const unhedged = holding * g.gapPct / 100;
+    const liquidated = Math.max(g.gapPct, g.maxUpPct ?? g.gapPct) >= liqMove;
+    const hedgePnl = liquidated ? -N / o.leverage : -N * g.gapPct / 100;
+    const est = g.fundingPctPerHour == null;
+    const rate = g.fundingPctPerHour ?? o.fallbackFundingPctPerHour ?? 0;
+    const funding = liquidated ? 0 : N * rate / 100 * hours;
+    const fees = -2 * N * fee;
+    return { reopenTime: g.reopenTime, gapPct: g.gapPct, unhedged, hedgePnl, funding, fees, hedged: unhedged + hedgePnl + funding + fees, liquidated, fundingEstimated: est };
+  });
+  const sum = (k: keyof BacktestRow) => rows.reduce((s, r) => s + (r[k] as number), 0);
+  const sd = (xs: number[]) => { const m = xs.reduce((a, b) => a + b, 0) / (xs.length || 1); return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length || 1)); };
+  return {
+    rows,
+    totals: { unhedged: sum("unhedged"), hedged: sum("hedged"), funding: sum("funding"), fees: sum("fees") },
+    worst: { unhedged: Math.min(0, ...rows.map((r) => r.unhedged)), hedged: Math.min(0, ...rows.map((r) => r.hedged)) },
+    swingCutPct: rows.length ? (1 - sd(rows.map((r) => r.hedged)) / (sd(rows.map((r) => r.unhedged)) || 1)) * 100 : 0,
+    liquidations: rows.filter((r) => r.liquidated).length,
+  };
+};
+
+/** Calendar event 15 minutes after the US open where the earnings gap prints: "close the hedge?" */
+export const icsEarningsClose = (symbol: string, e: EarningsDate, now = Date.now(), url = ""): { ics: string; at: number } => {
+  const at = earningsWindow(e).gapAt + 15 * 60_000;
+  const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:ws-earnclose-${sym}-${e.date}@weekend-shield`,
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(at)}`,
+    `DTEND:${icsTime(at + 15 * 60_000)}`,
+    `SUMMARY:Weekend Shield: ${sym} earnings gap has printed — close the hedge?`,
+    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekend Shield and close the hedge if you no longer need it.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:Close your ${sym} earnings hedge?`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  return { ics: lines.join("\r\n") + "\r\n", at };
+};

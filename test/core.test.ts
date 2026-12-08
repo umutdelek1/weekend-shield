@@ -269,3 +269,31 @@ describe("parseTrader (real Phoenix snapshot shape, Dec 8 2026)", () => {
     expect(t.positions).toHaveLength(3);
   });
 });
+
+describe("backtest: hedge every weekend", () => {
+  it("adds funding, fees and liquidation to the hedged result", async () => {
+    const { backtestWeekends, avgFundingPctPerHour } = await import("../src/core.js");
+    const H = 3_600_000;
+    const g = (gapPct: number, maxUpPct: number, fundingPctPerHour: number | null) => ({ fridayCloseTime: 0, fridayClose: 100, reopenTime: 65.5 * H, reopenOpen: 100 + gapPct, gapPct, maxUpPct, fundingPctPerHour });
+    const r = backtestWeekends([g(-10, 1, 0.002), g(40, 40, null)], { ratio: 0.5, leverage: 3, takerFee: 0.00035, fallbackFundingPctPerHour: 0.001 });
+    // week 1: shares -100, hedge +50, funding 500*0.002%*65.5 = 0.655, fees -0.35
+    expect(r.rows[0]!.hedged).toBeCloseTo(-100 + 50 + 0.655 - 0.35, 3);
+    // week 2: +40% beats the 3x liquidation move (28.3%): hedge loses its margin 500/3, no funding
+    expect(r.rows[1]!.liquidated).toBe(true);
+    expect(r.rows[1]!.hedgePnl).toBeCloseTo(-500 / 3);
+    expect(r.rows[1]!.fundingEstimated).toBe(true);
+    expect(r.worst.unhedged).toBeCloseTo(-100);
+    expect(r.liquidations).toBe(1);
+    expect(avgFundingPctPerHour([{ timestamp: 1, fundingRatePercentage: "0.002" }, { timestamp: 2, fundingRatePercentage: "0.004" }], 0, 3000)).toBeCloseTo(0.003);
+    expect(avgFundingPctPerHour([{ timestamp: 1, fundingRatePercentage: "0.002" }], 5000, 6000)).toBeNull();
+  });
+});
+
+describe("earnings close reminder", () => {
+  it("fires 15 min after the US open where the gap prints", async () => {
+    const { icsEarningsClose } = await import("../src/core.js");
+    const r = icsEarningsClose("NVDA", { date: "2027-02-24", time: "amc" }, Date.UTC(2026, 11, 8));
+    expect(new Date(r.at).toISOString()).toBe("2027-02-25T14:45:00.000Z");
+    expect(r.ics).toContain("SUMMARY:Weekend Shield: NVDA earnings gap has printed");
+  });
+});

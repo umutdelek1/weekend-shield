@@ -102,6 +102,7 @@ async function renderHolding(el, h) {
   const g = m.lastWeekendGap;
   el.innerHTML = `
     <h2>${esc(h.xstock)} ${h.demo ? `<span class="tag">${h.demoUsd ? "PREVIEW" : "DEMO"}</span>` : ""}<span class="muted small"> · ${esc(h.name)}</span></h2>
+    ${m.weekendCostPer1kUsd && m.weekendCostPer1kUsd.expected < 0 ? `<p class="pill">💰 Protection currently <b>pays you</b> ~${usd(-m.weekendCostPer1kUsd.expected)} per $1k per weekend in funding (last 30 days; can change)</p>` : ""}
     <div class="grid">
       <div><span>${h.demoUsd ? "Sample position" : "You hold"}</span>${h.amount.toLocaleString()} (${usd(value)})</div>
       <div><span>Phoenix perp</span>${esc(m.exchangeSymbol)} @ ${usd(m.markPrice)}</div>
@@ -112,6 +113,7 @@ async function renderHolding(el, h) {
     </div>
     ${earningsLine(m.earnings, h.phoenix)}
     <div class="stats small muted">Loading the last 8 weekends…</div>
+    <div class="bt small"></div>
     <label>Hedge ratio: <b class="ratioV">50%</b></label>
     <input type="range" class="ratio" min="25" max="100" step="5" value="50" aria-label="Hedge ratio, percent of the position">
     <label>Leverage: <b class="levV">2x</b></label>
@@ -136,6 +138,7 @@ async function renderHolding(el, h) {
   };
   let stats = null;
   const statsBox = el.querySelector(".stats");
+  const btBox = el.querySelector(".bt");
   const drawStats = () => {
     if (!stats) return;
     const s = stats.stats;
@@ -150,9 +153,21 @@ async function renderHolding(el, h) {
       Average move ${s.meanAbsGapPct.toFixed(2)}%, worst drop ${pct(s.worstDownPct)}, worst jump ${pct(s.worstUpPct)}.
       A 100% hedge would have saved up to <b>${usd(s.per1k.worstLossAvoided)}</b> per $1k on the worst weekend.<br>
       At <b>${L}x</b> the short is liquidated by a ~${liqPct.toFixed(0)}% rise: that happened on <b class="${hit ? "neg" : "pos"}">${hit} of ${s.weekends}</b> weekends; the closest call used ${worstUse.toFixed(0)}% of that cushion.`;
+    const bt = backtest(stats, Number(ratio.value) / 100, L);
+    btBox.innerHTML = `<b>If you had hedged every weekend</b> (${ratio.value}% at ${L}x, per $1,000 held)
+      <div class="grid bt"><div><span>Worst weekend</span><b class="neg">${usd(bt.worst.unhedged)}</b> → <b class="${bt.worst.hedged < bt.worst.unhedged ? "neg" : "pos"}">${usd(bt.worst.hedged)}</b></div>
+      <div><span>Weekend swings</span><b>${bt.swingCutPct >= 0 ? "−" : "+"}${Math.abs(bt.swingCutPct).toFixed(0)}%</b> smaller</div>
+      <div><span>Funding the hedge earned</span><b class="${bt.totals.funding >= 0 ? "pos" : "neg"}">${usd(bt.totals.funding)}</b></div>
+      <div><span>Trading fees</span><b>${usd(bt.totals.fees)}</b></div></div>
+      <span class="small muted">8-weekend total: ${usd(bt.totals.unhedged)} unhedged vs ${usd(bt.totals.hedged)} hedged${bt.liquidations ? ` · <b class="neg">${bt.liquidations} liquidation${bt.liquidations > 1 ? "s" : ""}</b> at this leverage` : ""}. A hedge also gives up gains in up weeks. Phoenix prices; ignores basis.</span>`;
   };
   api(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
   ratio.oninput = lev.oninput = () => { upd(); drawStats(); }; upd();
+  const ep = el.querySelector(".earnPreset");
+  if (ep) ep.onclick = () => {
+    ratio.value = "100"; lev.value = "2"; ratio.dispatchEvent(new Event("input"));
+    (el.querySelector("button.preview") ?? el.querySelector(".quoteBtn"))?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   const qb = el.querySelector(".quoteBtn");
   if (qb) qb.onclick = async () => {
@@ -257,6 +272,28 @@ async function loadPositions() {
   } catch (e) { box.textContent = `Could not load hedges: ${e.message}`; }
 }
 
+/** Mirror of core.backtestWeekends (src/core.ts, unit-tested): hedge every weekend at ratio/leverage, per $1,000. */
+function backtest(st, ratio, lev) {
+  const N = 1000 * ratio, liqMove = (1 / lev - 0.05) * 100, fee = st.takerFee ?? 0.00035;
+  const rows = st.gaps.map((g) => {
+    const hours = (g.reopenTime - g.fridayCloseTime) / 3600e3;
+    const unhedged = 10 * g.gapPct;
+    const liquidated = Math.max(g.gapPct, g.maxUpPct ?? g.gapPct) >= liqMove;
+    const hedgePnl = liquidated ? -N / lev : -N * g.gapPct / 100;
+    const funding = liquidated ? 0 : N * (g.fundingPctPerHour ?? st.meanFundingPctPerHour ?? 0) / 100 * hours;
+    const fees = -2 * N * fee;
+    return { unhedged, hedged: unhedged + hedgePnl + funding + fees, funding, fees, liquidated };
+  });
+  const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
+  const sd = (xs) => { const m = xs.reduce((a, b) => a + b, 0) / (xs.length || 1); return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length || 1)); };
+  return {
+    totals: { unhedged: sum("unhedged"), hedged: sum("hedged"), funding: sum("funding"), fees: sum("fees") },
+    worst: { unhedged: Math.min(0, ...rows.map((r) => r.unhedged)), hedged: Math.min(0, ...rows.map((r) => r.hedged)) },
+    swingCutPct: rows.length ? (1 - sd(rows.map((r) => r.hedged)) / (sd(rows.map((r) => r.unhedged)) || 1)) * 100 : 0,
+    liquidations: rows.filter((r) => r.liquidated).length,
+  };
+}
+
 function fundingWords(f) {
   const verb = (x) => (x <= 0 ? "earn" : "pay");
   const head = `you ${verb(f.expected)} ~${usd(Math.abs(f.expected))}`;
@@ -272,8 +309,10 @@ function earningsLine(e, sym) {
   const protect = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const when = e.time === "amc" ? "after the close" : e.time === "bmo" ? "before the open" : "(time TBA)";
   const ics = `<a href="/api/reminder.ics?symbol=${encodeURIComponent(sym)}&kind=earnings" download>📅 Remind me before earnings</a>`;
+  const icsAfter = `<a href="/api/reminder.ics?symbol=${encodeURIComponent(sym)}&kind=earnings-close" download>📅 Remind me to close after the gap</a>`;
   return e.soon
-    ? `<div class="card warnbox small"><b>Earnings in ${Math.max(0, e.daysToProtect)} day${e.daysToProtect === 1 ? "" : "s"}</b>: ${esc(e.date)} ${when}. Gaps like this are what Weekend Shield is for — protect before the US close (${protect} your time). ${ics}</div>`
+    ? `<div class="card warnbox small"><b>Earnings in ${Math.max(0, e.daysToProtect)} day${e.daysToProtect === 1 ? "" : "s"}</b>: ${esc(e.date)} ${when}. Gaps like this are what Weekend Shield is for — protect before the US close (${protect} your time).
+       <div class="row" style="margin-top:8px"><button class="secondary earnPreset">Earnings preset: 100% at 2x</button></div>${ics} · ${icsAfter}</div>`
     : `<p class="small muted">Next earnings: <b>${esc(e.date)}</b> ${when} (protect before the US close: ${protect} your time) · ${ics}</p>`;
 }
 

@@ -8,7 +8,7 @@ import { join, normalize, extname } from "node:path";
 import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
-  assertCoveredByHolding, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
+  assertCoveredByHolding, avgFundingPctPerHour, icsEarningsClose, backtestWeekends, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
   replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
@@ -265,9 +265,21 @@ export const handlers = (d: Deps) => {
     const hit = statsCache.get(key);
     if (hit && Date.now() - hit.at < 10 * 60_000) return hit.body;
     const now = Date.now();
-    const bars = await d.phoenix.getCandles(sym, "1h", now - (n * 7 + 4) * 86_400_000, now);
-    const gaps = weekendGaps(bars, now, n);
-    const body = { symbol: sym, gaps, stats: gapStats(gaps, [1, 2, d.cfg.maxLeverage].filter((v, i, a) => a.indexOf(v) === i)) };
+    const from = now - (n * 7 + 4) * 86_400_000;
+    const [bars, rates, m] = await Promise.all([
+      d.phoenix.getCandles(sym, "1h", from, now),
+      d.phoenix.getFundingRates(sym, n * 7 + 4).catch(() => []),
+      d.phoenix.getMarket(sym).catch(() => null),
+    ]);
+    const interval = rates.length ? fundingIntervalHours(rates) : 1;
+    const gaps = weekendGaps(bars, now, n).map((g) => ({ ...g, fundingPctPerHour: avgFundingPctPerHour(rates, g.fridayCloseTime, g.reopenTime, interval) }));
+    const meanFundingPctPerHour = rates.length ? fundingStats(rates).meanPct / interval : 0;
+    const body = {
+      symbol: sym, gaps, stats: gapStats(gaps, [1, 2, d.cfg.maxLeverage].filter((v, i, a) => a.indexOf(v) === i)),
+      meanFundingPctPerHour, takerFee: m?.takerFee ?? 0.00035,
+      // default strategy shown on the card (the page recomputes it live with the sliders)
+      backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour }),
+    };
     statsCache.set(key, { at: now, body });
     return body;
   };
@@ -293,10 +305,10 @@ export const handlers = (d: Deps) => {
   const reminder = async (symbol: string, kind = "monday") => {
     const sym = symbol.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
-    if (kind === "earnings") {
+    if (kind === "earnings" || kind === "earnings-close") {
       const e = (await d.phoenix.getMarket(sym)).nextEarnings;
       if (!e) throw new ValidationError(`No upcoming earnings date for ${sym}`);
-      return icsEarnings(sym, e, Date.now(), d.cfg.publicBaseUrl ?? "");
+      return (kind === "earnings" ? icsEarnings : icsEarningsClose)(sym, e, Date.now(), d.cfg.publicBaseUrl ?? "");
     }
     return icsReminder(sym, Date.now(), d.cfg.publicBaseUrl ?? "");
   };
@@ -369,7 +381,7 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
           case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));
           case "GET /api/reminder.ics": {
-            const kind = q("kind") === "earnings" ? "earnings" : "monday";
+            const kind = ["earnings", "earnings-close"].includes(q("kind")) ? q("kind") : "monday";
             const r = await h.reminder(q("symbol"), kind);
             res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);

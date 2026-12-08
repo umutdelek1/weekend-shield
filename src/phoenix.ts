@@ -29,6 +29,8 @@ export interface MarketInfo {
   markPrice: number;
   tickSize: number;
   baseLotsDecimals: number;
+  /** Taker fee as a fraction (Phoenix metadata, e.g. 0.00035). */
+  takerFee?: number;
   /** Next earnings report from Phoenix market metadata, if any. */
   nextEarnings?: EarningsDate | null;
 }
@@ -94,6 +96,7 @@ interface MarketCfg {
   marketStatus: string;
   tickSize: number;
   baseLotsDecimals: number;
+  takerFee?: number;
   /** Phoenix market metadata (verified live Dec 8 2026): earningsDatesV2 = [{date:"YYYY-MM-DD", time:"amc"|"bmo"|null}] */
   metadata?: { earningsDatesV2?: EarningsDate[] | null };
 }
@@ -127,15 +130,20 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
-    return { symbol: s, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
+    return { symbol: s, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, takerFee: m.takerFee, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
   }
 
   async getFundingRates(symbol: string, days: number): Promise<FundingPoint[]> {
     const s = await this.resolveSymbol(symbol);
+    // Verified live: startTime/endTime in ms, hourly points, max 1000 per page -> page in 30-day chunks.
     const endTime = Date.now();
-    // TODO(live): confirm startTime/endTime units (ms assumed) and the max limit.
-    const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s, { startTime: endTime - days * 86_400_000, endTime, limit: 1000 }));
-    return r.rates;
+    const out = new Map<number, FundingPoint>();
+    for (let to = endTime; to > endTime - days * 86_400_000; to -= 30 * 86_400_000) {
+      const from = Math.max(endTime - days * 86_400_000, to - 30 * 86_400_000);
+      const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s, { startTime: from, endTime: to, limit: 1000 }));
+      for (const p of r.rates) out.set(Number(p.timestamp), p);
+    }
+    return [...out.values()].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
   }
 
   async getCandles(symbol: string, timeframe: string, fromMs: number, toMs: number): Promise<Bar[]> {

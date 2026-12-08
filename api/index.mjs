@@ -5626,6 +5626,69 @@ var icsEarnings = (symbol3, e4, now = Date.now(), url2 = "") => {
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
+var avgFundingPctPerHour = (rates, from, to, intervalHours = 1) => {
+  const inWin = rates.filter((r) => {
+    const t = Number(r.timestamp) < 1e12 ? Number(r.timestamp) * 1e3 : Number(r.timestamp);
+    return t >= from && t < to;
+  });
+  if (!inWin.length) return null;
+  return inWin.reduce((s2, r) => s2 + Number(r.fundingRatePercentage), 0) / inWin.length / intervalHours;
+};
+var backtestWeekends = (gaps, o3) => {
+  const holding = o3.holdingUsd ?? 1e3;
+  const N = holding * o3.ratio;
+  const liqMove = (1 / o3.leverage - ASSUMED_MMR) * 100;
+  const fee = o3.takerFee ?? 35e-5;
+  const rows = gaps.map((g) => {
+    const hours = (g.reopenTime - g.fridayCloseTime) / HOUR;
+    const unhedged = holding * g.gapPct / 100;
+    const liquidated = Math.max(g.gapPct, g.maxUpPct ?? g.gapPct) >= liqMove;
+    const hedgePnl = liquidated ? -N / o3.leverage : -N * g.gapPct / 100;
+    const est = g.fundingPctPerHour == null;
+    const rate = g.fundingPctPerHour ?? o3.fallbackFundingPctPerHour ?? 0;
+    const funding = liquidated ? 0 : N * rate / 100 * hours;
+    const fees = -2 * N * fee;
+    return { reopenTime: g.reopenTime, gapPct: g.gapPct, unhedged, hedgePnl, funding, fees, hedged: unhedged + hedgePnl + funding + fees, liquidated, fundingEstimated: est };
+  });
+  const sum = (k) => rows.reduce((s2, r) => s2 + r[k], 0);
+  const sd = (xs) => {
+    const m = xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
+    return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length || 1));
+  };
+  return {
+    rows,
+    totals: { unhedged: sum("unhedged"), hedged: sum("hedged"), funding: sum("funding"), fees: sum("fees") },
+    worst: { unhedged: Math.min(0, ...rows.map((r) => r.unhedged)), hedged: Math.min(0, ...rows.map((r) => r.hedged)) },
+    swingCutPct: rows.length ? (1 - sd(rows.map((r) => r.hedged)) / (sd(rows.map((r) => r.unhedged)) || 1)) * 100 : 0,
+    liquidations: rows.filter((r) => r.liquidated).length
+  };
+};
+var icsEarningsClose = (symbol3, e4, now = Date.now(), url2 = "") => {
+  const at = earningsWindow(e4).gapAt + 15 * 6e4;
+  const sym = symbol3.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Weekend Shield//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:ws-earnclose-${sym}-${e4.date}@weekend-shield`,
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(at)}`,
+    `DTEND:${icsTime(at + 15 * 6e4)}`,
+    `SUMMARY:Weekend Shield: ${sym} earnings gap has printed \u2014 close the hedge?`,
+    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekend Shield and close the hedge if you no longer need it.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "TRIGGER:PT0M",
+    `DESCRIPTION:Close your ${sym} earnings hedge?`,
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ];
+  return { ics: lines.join("\r\n") + "\r\n", at };
+};
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -46969,13 +47032,18 @@ var RisePhoenixGateway = class {
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
-    return { symbol: s2, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
+    return { symbol: s2, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, takerFee: m.takerFee, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
   }
   async getFundingRates(symbol3, days) {
     const s2 = await this.resolveSymbol(symbol3);
     const endTime = Date.now();
-    const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s2, { startTime: endTime - days * 864e5, endTime, limit: 1e3 }));
-    return r.rates;
+    const out = /* @__PURE__ */ new Map();
+    for (let to = endTime; to > endTime - days * 864e5; to -= 30 * 864e5) {
+      const from = Math.max(endTime - days * 864e5, to - 30 * 864e5);
+      const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s2, { startTime: from, endTime: to, limit: 1e3 }));
+      for (const p of r.rates) out.set(Number(p.timestamp), p);
+    }
+    return [...out.values()].sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
   }
   async getCandles(symbol3, timeframe, fromMs, toMs) {
     const s2 = await this.resolveSymbol(symbol3);
@@ -47602,9 +47670,24 @@ var handlers = (d) => {
     const hit = statsCache.get(key);
     if (hit && Date.now() - hit.at < 10 * 6e4) return hit.body;
     const now = Date.now();
-    const bars = await d.phoenix.getCandles(sym, "1h", now - (n * 7 + 4) * 864e5, now);
-    const gaps = weekendGaps(bars, now, n);
-    const body = { symbol: sym, gaps, stats: gapStats(gaps, [1, 2, d.cfg.maxLeverage].filter((v, i, a) => a.indexOf(v) === i)) };
+    const from = now - (n * 7 + 4) * 864e5;
+    const [bars, rates, m] = await Promise.all([
+      d.phoenix.getCandles(sym, "1h", from, now),
+      d.phoenix.getFundingRates(sym, n * 7 + 4).catch(() => []),
+      d.phoenix.getMarket(sym).catch(() => null)
+    ]);
+    const interval = rates.length ? fundingIntervalHours(rates) : 1;
+    const gaps = weekendGaps(bars, now, n).map((g) => ({ ...g, fundingPctPerHour: avgFundingPctPerHour(rates, g.fridayCloseTime, g.reopenTime, interval) }));
+    const meanFundingPctPerHour = rates.length ? fundingStats(rates).meanPct / interval : 0;
+    const body = {
+      symbol: sym,
+      gaps,
+      stats: gapStats(gaps, [1, 2, d.cfg.maxLeverage].filter((v, i, a) => a.indexOf(v) === i)),
+      meanFundingPctPerHour,
+      takerFee: m?.takerFee ?? 35e-5,
+      // default strategy shown on the card (the page recomputes it live with the sliders)
+      backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour })
+    };
     statsCache.set(key, { at: now, body });
     return body;
   };
@@ -47624,10 +47707,10 @@ var handlers = (d) => {
   const reminder = async (symbol3, kind = "monday") => {
     const sym = symbol3.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
-    if (kind === "earnings") {
+    if (kind === "earnings" || kind === "earnings-close") {
       const e4 = (await d.phoenix.getMarket(sym)).nextEarnings;
       if (!e4) throw new ValidationError(`No upcoming earnings date for ${sym}`);
-      return icsEarnings(sym, e4, Date.now(), d.cfg.publicBaseUrl ?? "");
+      return (kind === "earnings" ? icsEarnings : icsEarningsClose)(sym, e4, Date.now(), d.cfg.publicBaseUrl ?? "");
     }
     return icsReminder(sym, Date.now(), d.cfg.publicBaseUrl ?? "");
   };
@@ -47700,7 +47783,7 @@ var createRequestHandler = (d, opts = {}) => {
           case "GET /api/receipt":
             return json2(res, 200, await h.receipt(q("owner"), q("id")));
           case "GET /api/reminder.ics": {
-            const kind = q("kind") === "earnings" ? "earnings" : "monday";
+            const kind = ["earnings", "earnings-close"].includes(q("kind")) ? q("kind") : "monday";
             const r = await h.reminder(q("symbol"), kind);
             res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);
