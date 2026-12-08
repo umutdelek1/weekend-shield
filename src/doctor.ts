@@ -137,9 +137,9 @@ if (!owner && opts.sample) {
         const t = await gw.getTrader(payer).catch(() => null);
         if (!t?.exists || t.availableCollateralUsd < 6) continue;
         fallback ||= payer;
-        const shorts = t.positions.filter((p) => wanted.has(p.symbol) && p.baseUnits < 0);
-        if (shorts.some((p) => p.subaccountIndex > 0)) { owner = payer; break outer; }
-        if (shorts.length) crossShort ||= payer;
+        // Any isolated short (any market) exercises the close + child->parent margin sweep, which is market-independent.
+        if (t.positions.some((p) => p.baseUnits < 0 && p.subaccountIndex > 0)) { owner = payer; break outer; }
+        if (t.positions.some((p) => wanted.has(p.symbol) && p.baseUnits < 0)) crossShort ||= payer;
       }
     }
     owner ||= crossShort || fallback;
@@ -187,8 +187,13 @@ if (owner) {
       const t = await gw.getTrader(owner);
       const syms = new Set(Object.values(resolved));
       // prefer an isolated short (exercises the child->parent margin sweep), then any short on an allow-listed market
-      const pos = t.positions.filter((p) => syms.has(p.symbol) && p.baseUnits < 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
-      if (!pos) return ok("SIMULATED close", "no open short on an allow-listed market on this account; skipped");
+      const shorts = t.positions.filter((p) => p.baseUnits < 0);
+      // prefer: isolated short on an allow-listed market > isolated short on any market (same sweep path) > cross short
+      const pos =
+        shorts.find((p) => p.subaccountIndex > 0 && syms.has(p.symbol)) ??
+        shorts.find((p) => p.subaccountIndex > 0) ??
+        shorts.filter((p) => syms.has(p.symbol)).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
+      if (!pos) return ok("SIMULATED close", "no suitable open short on this account; skipped");
       const base = Object.keys(resolved).find((k) => resolved[k] === pos.symbol) ?? pos.symbol;
       const m = await gw.getMarket(base);
       const ixs = await gw.buildUnwindIxs({ owner, market: m, position: pos, limitPrice: m.markPrice * (1 + cfg.slippageBps / 10_000) });

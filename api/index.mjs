@@ -47295,12 +47295,11 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
           const t = await gw.getTrader(payer).catch(() => null);
           if (!t?.exists || t.availableCollateralUsd < 6) continue;
           fallback ||= payer;
-          const shorts = t.positions.filter((p) => wanted.has(p.symbol) && p.baseUnits < 0);
-          if (shorts.some((p) => p.subaccountIndex > 0)) {
+          if (t.positions.some((p) => p.baseUnits < 0 && p.subaccountIndex > 0)) {
             owner = payer;
             break outer;
           }
-          if (shorts.length) crossShort ||= payer;
+          if (t.positions.some((p) => wanted.has(p.symbol) && p.baseUnits < 0)) crossShort ||= payer;
         }
       }
       owner ||= crossShort || fallback;
@@ -47347,8 +47346,9 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
       await step("SIMULATED close of an existing short (not signed, not sent)", async () => {
         const t = await gw.getTrader(owner);
         const syms = new Set(Object.values(resolved));
-        const pos = t.positions.filter((p) => syms.has(p.symbol) && p.baseUnits < 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
-        if (!pos) return ok("SIMULATED close", "no open short on an allow-listed market on this account; skipped");
+        const shorts = t.positions.filter((p) => p.baseUnits < 0);
+        const pos = shorts.find((p) => p.subaccountIndex > 0 && syms.has(p.symbol)) ?? shorts.find((p) => p.subaccountIndex > 0) ?? shorts.filter((p) => syms.has(p.symbol)).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
+        if (!pos) return ok("SIMULATED close", "no suitable open short on this account; skipped");
         const base = Object.keys(resolved).find((k) => resolved[k] === pos.symbol) ?? pos.symbol;
         const m = await gw.getMarket(base);
         const ixs = await gw.buildUnwindIxs({ owner, market: m, position: pos, limitPrice: m.markPrice * (1 + cfg.slippageBps / 1e4) });
