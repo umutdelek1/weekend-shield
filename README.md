@@ -40,8 +40,8 @@ UI rendered with **sample data** (live data needs a mainnet run, see `npm run do
 12. **Wallet weekend exposure**: one card on top sums every past weekend across all your xStocks (aligned by the reopen date): total value, the worst of the last 8 weekends in dollars, the same weekend with 50 % protected, and the USDC margin needed to protect it all.
 13. **Suggested leverage**: per holding, the highest leverage whose liquidation cushion the worst weekend high of the last 8 weekends used at most 60 % of. One tap applies it.
 14. **Check any wallet** (read-only): paste an address or share `/?wallet=<address>` to see that wallet's weekend exposure without connecting. Nothing can be signed in this view.
-16. **US market calendar (NYSE holidays and early closes, 2025–2027)**: the countdown, the Monday reminder and the weekend statistics follow the real session calendar. Christmas 2026: "US markets close Thu Dec 24 at 1:00 pm ET (early close) and stay shut 92 h until Mon Dec 28"; after a Monday holiday the reminder moves to Tuesday's open; Thanksgiving's half-day Friday is measured from its real 13:00 ET close.
-15. **Which xStock gaps the most?**: all supported xStocks side by side (average and worst weekend moves, short funding per $1k per weekend, suggested leverage).
+15. **US market calendar (NYSE holidays and early closes, 2025–2027)**: the countdown, the Monday reminder and the weekend statistics follow the real session calendar. Christmas 2026: "US markets close Thu Dec 24 at 1:00 pm ET (early close) and stay shut 92 h until Mon Dec 28"; after a Monday holiday the reminder moves to Tuesday's open; Thanksgiving's half-day Friday is measured from its real 13:00 ET close.
+16. **Which xStock gaps the most?**: all supported xStocks side by side (average and worst weekend moves, short funding per $1k per weekend, suggested leverage).
 
 ## On-chain vs off-chain
 | On-chain (always signed by the user's wallet) | Off-chain (read-only) |
