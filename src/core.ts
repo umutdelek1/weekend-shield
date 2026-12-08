@@ -394,6 +394,7 @@ export const hedgeSummary = (symbol: string, s: HedgeSizing, leverage: number, f
 /** The fields of Phoenix's PositionSummary (GET /v1/users/{user}/positions) a receipt needs. Decimal strings. */
 export interface PositionRecord {
   positionId: string;
+  subaccountIndex?: number;
   marketSymbol: string;
   side: string;
   status: string;

@@ -8,7 +8,7 @@ import { join, normalize, extname } from "node:path";
 import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
-  assertCoveredByHolding, demoHolding, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
+  assertCoveredByHolding, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
   replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
@@ -179,8 +179,14 @@ export const handlers = (d: Deps) => {
 
   const positions = async (owner: string) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
+    const [t, balances, open] = await Promise.all([
+      d.phoenix.getTrader(owner),
+      d.getBalances(d.cfg.rpcUrls, owner).catch(() => []),
+      d.phoenix.listPositions(owner, { status: "open", limit: 50 }).catch(() => []),
+    ]);
     const held = matchHoldings(balances, d.cfg.xstocks);
+    const openedAt = new Map(open.map((p) => [`${p.marketSymbol}:${(p as { subaccountIndex?: number }).subaccountIndex ?? -1}`, p.openedAt]));
+    const lastMondayOpen = recentMondayOpens(Date.now(), 1)[0]!;
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
         const sym = d.cfg.allowedSymbols.find((s) => p.symbol.toUpperCase().startsWith(s));
@@ -196,6 +202,9 @@ export const handlers = (d: Deps) => {
           /** hedge size as % of the shares still held (xStock 1:1 with the share) */
           coveragePct: h && h.amount > 0 ? (shortUnits / h.amount) * 100 : null,
           heldUnits: h?.amount ?? 0,
+          openedAt: openedAt.get(`${p.symbol}:${p.subaccountIndex}`) ?? null,
+          /** opened before the last Monday open, i.e. it already carried the user through a weekend gap */
+          weekendPassed: (() => { const o = openedAt.get(`${p.symbol}:${p.subaccountIndex}`); return o ? Date.parse(o) < lastMondayOpen : false; })(),
         };
       })
     );

@@ -169,3 +169,15 @@ describe("wallet-free quote", () => {
     await expect(handlers(d).quote("DOGE", 500, 2)).rejects.toThrow(/allow-listed/);
   });
 });
+
+describe("weekend-passed flag on open hedges", () => {
+  it("is true only for hedges opened before the last Monday US open", async () => {
+    const d = mkDeps(50, 4, 20);
+    d.phoenix.listPositions = async () => [{ ...CLOSED, status: "open", subaccountIndex: 1, openedAt: "2020-01-03T19:00:00Z", closedAt: null }] as never;
+    expect((await handlers(d).positions(OWNER)).hedges[0]!.weekendPassed).toBe(true);
+    d.phoenix.listPositions = async () => [{ ...CLOSED, status: "open", subaccountIndex: 1, openedAt: new Date().toISOString(), closedAt: null }] as never;
+    expect((await handlers(d).positions(OWNER)).hedges[0]!.weekendPassed).toBe(false);
+    d.phoenix.listPositions = async () => [];
+    expect((await handlers(d).positions(OWNER)).hedges[0]!.weekendPassed).toBe(false);
+  });
+});

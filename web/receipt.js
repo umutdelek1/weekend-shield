@@ -43,6 +43,10 @@ $("#copy").onclick = async (e) => {
       </dl>
       <p class="small muted">Shares estimate uses perp prices and ignores the xStock/perp basis. Wallet <a href="https://solscan.io/account/${esc(owner)}" target="_blank" rel="noopener">${esc(owner.slice(0, 4))}…${esc(owner.slice(-4))}</a> · position ${esc(r.positionId)}.</p>`;
     document.title = `${r.symbol} protection receipt · Weekend Shield`;
+    const text = r.sharesPnlEstimate != null
+      ? `My ${r.symbol} xStocks over the weekend: ${usd(r.sharesPnlEstimate)} without a hedge, ${usd(r.combinedEstimate)} with Weekend Shield (Phoenix perp hedge, signed in Solflare).`
+      : `Protecting my ${r.symbol} xStocks with Weekend Shield.`;
+    $("#share").href = `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(location.href)}`;
   } catch (e) {
     box.innerHTML = `<p class="neg">Could not load this receipt: ${esc(e.message)}</p>`;
   }

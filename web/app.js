@@ -9,6 +9,17 @@ let wallet = null;
 let owner = null;
 let cfg = { caps: { maxNotionalUsd: 2000, maxLeverage: 3 } };
 
+/** Plain-language versions of common wallet / chain errors. */
+function friendly(msg) {
+  const m = String(msg || "");
+  if (/reject|denied|declined|cancel/i.test(m)) return "You cancelled the request in your wallet. Nothing was sent.";
+  if (/blockhash not found|block height exceeded|expired/i.test(m)) return "The transaction expired before it was sent (about 1 minute). Press the button again to rebuild it.";
+  if (/insufficient (funds|lamports)|0x1\b/i.test(m)) return "Not enough SOL in the wallet for the network fee. Add a little SOL and retry.";
+  if (/6028|Insufficient balance/i.test(m)) return "Not enough USDC in the wallet for this deposit.";
+  if (/429|rate.?limit/i.test(m)) return "The network is busy (rate limited). Wait a few seconds and retry.";
+  return m;
+}
+
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
@@ -66,7 +77,7 @@ $("#connect").onclick = async () => {
     $("#connect").textContent = "Refresh";
     $("#preview").hidden = true;
     await Promise.all([loadHoldings(), loadPositions(), loadReceipts()]);
-  } catch (e) { log(`Connect failed: ${e.message}`); }
+  } catch (e) { log(`Connect failed: ${friendly(e.message)}`); }
 };
 
 async function loadHoldings() {
@@ -97,14 +108,14 @@ async function renderHolding(el, h) {
       <div><span>Funding for a short, per $1k over one weekend (30d history)</span>${m.weekendCostPer1kUsd ? fundingWords(m.weekendCostPer1kUsd) : "n/a"}</div>
       <div><span>Last weekend gap</span>${g ? pct(g.gapPct) : "n/a"}</div>
       <div><span>xStock price</span>${usd(m.xstockPrice)}</div>
-      <div><span>Basis (perp vs xStock)</span>${pct(m.basisPct)}</div>
+      <div><span>Basis (perp vs xStock)</span>${pct(m.basisPct)}${m.basisPct != null && Math.abs(m.basisPct) > 2 ? ' <b class="neg">⚠ wide: protection less precise right now</b>' : ""}</div>
     </div>
     ${earningsLine(m.earnings, h.phoenix)}
     <div class="stats small muted">Loading the last 8 weekends…</div>
     <label>Hedge ratio: <b class="ratioV">50%</b></label>
-    <input type="range" class="ratio" min="25" max="100" step="5" value="50">
+    <input type="range" class="ratio" min="25" max="100" step="5" value="50" aria-label="Hedge ratio, percent of the position">
     <label>Leverage: <b class="levV">2x</b></label>
-    <input type="range" class="lev" min="1" max="${m.caps.maxLeverage}" step="0.5" value="2">
+    <input type="range" class="lev" min="1" max="${m.caps.maxLeverage}" step="0.5" value="2" aria-label="Leverage">
     <p class="small muted sizeTxt"></p>
     ${h.demoUsd ? '<button class="secondary quoteBtn">Show what the hedge would look like</button><div class="summary quote" hidden></div>' : ""}
     ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>' : '<button class="preview">Reduce weekend risk</button>'}
@@ -178,7 +189,7 @@ async function renderHolding(el, h) {
             if (!d1.confirmed) return log("Deposit not confirmed yet; wait a moment, then press Reduce weekend risk again.");
             log("Deposit confirmed. Building the hedge…");
             show(await api("/api/build-hedge", req));
-          } catch (e3) { log(`Deposit or hedge failed: ${e3.message}`); }
+          } catch (e3) { log(`Deposit or hedge failed: ${friendly(e3.message)}`); }
         }
       };
     }
@@ -190,7 +201,7 @@ async function renderHolding(el, h) {
       const r = await signAndSend(pending.tx);
       el.querySelector(".summary").innerHTML = `${r.confirmed ? "✅ Hedge confirmed on chain." : "Hedge sent (not confirmed yet)."} <a href="${r.explorer}" target="_blank" rel="noopener">View on Solscan</a>.<br>${reminderLink(h.phoenix)} so you remember to close it after Monday's open.`;
       setTimeout(loadPositions, 4000);
-    } catch (e) { log(`Hedge failed: ${e.message} (blockhash expires in ~1 min: rebuild if it took long)`); }
+    } catch (e) { log(`Hedge failed: ${friendly(e.message)}`); }
     pending = null;
   };
   el.querySelector(".replayBtn").onclick = async () => {
@@ -226,7 +237,10 @@ async function loadPositions() {
         <button class="secondary close" data-sym="${esc(x.symbol)}">Close hedge</button>
       </div>`;
     }).join("");
-    box.innerHTML = acct + (cards || `<p>No open hedges.</p>`);
+    const nudge = p.hedges.some((x) => x.weekendPassed) && !usMarketsClosedForWeekend()
+      ? `<div class="card warnbox small"><b>US markets are open.</b> The weekend gap your hedge was protecting against has passed. Close them unless you want to keep protection (funding keeps running).</div>`
+      : "";
+    box.innerHTML = acct + nudge + (cards || `<p>No open hedges.</p>`);
     const amt = () => Number(box.querySelector(".amt")?.value || 0);
     const move = (direction) => async () => {
       try {
@@ -235,7 +249,7 @@ async function loadPositions() {
         const s = await signAndSend(r.tx);
         log(`${direction === "deposit" ? "Deposit" : "Withdrawal"} sent: ${s.explorer}`);
         setTimeout(loadPositions, 4000);
-      } catch (e) { log(`${direction} failed: ${e.message}`); }
+      } catch (e) { log(`${direction} failed: ${friendly(e.message)}`); }
     };
     box.querySelector(".dep")?.addEventListener("click", move("deposit"));
     box.querySelector(".wd")?.addEventListener("click", move("withdraw"));
@@ -305,7 +319,7 @@ async function closeHedge(exchangeSymbol) {
     const r = await signAndSend(u.tx);
     log(`Closed: ${r.explorer}`);
     setTimeout(() => { loadPositions(); loadReceipts(); }, 4000);
-  } catch (e) { log(`Close failed: ${e.message}`); }
+  } catch (e) { log(`Close failed: ${friendly(e.message)}`); }
 }
 
 // Wallet-free preview: real market data for a sample $1,000 position, hedging disabled.
@@ -335,6 +349,15 @@ document.querySelectorAll("#preview .chip").forEach((c) => (c.onclick = () => pr
 if (!pickProvider()) preview("NVDA");
 
 api("/api/config").then((c) => (cfg = c)).catch(() => {});
+
+/** True from Friday's US close until Monday's US open (winter times; the clock above uses the same rule). */
+function usMarketsClosedForWeekend(now = new Date()) {
+  const fri = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((5 - now.getUTCDay() + 7) % 7), 21));
+  if (fri <= now) fri.setUTCDate(fri.getUTCDate() + 7);
+  const lastFri = new Date(fri.getTime() - 7 * 24 * 3600e3);
+  const lastMon = new Date(lastFri.getTime() + (2 * 24 + 17.5) * 3600e3);
+  return now >= lastFri && now < lastMon;
+}
 
 // Countdown to the next US weekend close (Fri 21:00 UTC) and the following Monday open (14:30 UTC).
 function weekendClock() {

@@ -47521,8 +47521,14 @@ var handlers = (d) => {
   };
   const positions = async (owner) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
+    const [t, balances, open2] = await Promise.all([
+      d.phoenix.getTrader(owner),
+      d.getBalances(d.cfg.rpcUrls, owner).catch(() => []),
+      d.phoenix.listPositions(owner, { status: "open", limit: 50 }).catch(() => [])
+    ]);
     const held = matchHoldings(balances, d.cfg.xstocks);
+    const openedAt = new Map(open2.map((p) => [`${p.marketSymbol}:${p.subaccountIndex ?? -1}`, p.openedAt]));
+    const lastMondayOpen = recentMondayOpens(Date.now(), 1)[0];
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
         const sym = d.cfg.allowedSymbols.find((s2) => p.symbol.toUpperCase().startsWith(s2));
@@ -47537,7 +47543,13 @@ var handlers = (d) => {
           liqDistancePct: mark && p.liquidationPriceUsd ? (p.liquidationPriceUsd - mark) / mark * 100 : null,
           /** hedge size as % of the shares still held (xStock 1:1 with the share) */
           coveragePct: h && h.amount > 0 ? shortUnits / h.amount * 100 : null,
-          heldUnits: h?.amount ?? 0
+          heldUnits: h?.amount ?? 0,
+          openedAt: openedAt.get(`${p.symbol}:${p.subaccountIndex}`) ?? null,
+          /** opened before the last Monday open, i.e. it already carried the user through a weekend gap */
+          weekendPassed: (() => {
+            const o3 = openedAt.get(`${p.symbol}:${p.subaccountIndex}`);
+            return o3 ? Date.parse(o3) < lastMondayOpen : false;
+          })()
         };
       })
     );
