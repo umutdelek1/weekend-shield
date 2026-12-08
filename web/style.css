@@ -176,11 +176,12 @@ table.cmp .earn { display: block; color: var(--gold); font-size: .72rem; }
   .hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; align-items: end; padding: 56px 0 24px; }
   .hero h1 { font-size: 3.6rem; }
   .hero .lead { font-size: 1.05rem; }
-  .layout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .layout { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   .card { padding: 24px; }
   #holdings .card .grid { grid-template-columns: repeat(3, 1fr); }
   #holdings .card .grid.bt { grid-template-columns: repeat(4, 1fr); }
-  table.cmp th, table.cmp td { padding-left: 7px; padding-right: 7px; }
+  table.cmp th, table.cmp td { padding-left: 6px; padding-right: 6px; }
+  .colSide .card { padding: 20px; }
   table.cmp { font-size: .82rem; }
 }
 @media (max-width: 899px) {
