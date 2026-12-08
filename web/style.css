@@ -96,7 +96,14 @@ h4 { font: 600 .95rem/1.35 var(--sans); margin: 0 0 10px; }
 .grid > div em { display: block; font-style: normal; font-size: .8rem; margin-top: 2px; }
 .grid.figs { padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .grid.figs > div:first-child b { font: 500 1.9rem/1.1 var(--serif); letter-spacing: -.02em; }
-.riskcard .grid > div b { font: 500 1.9rem/1.1 var(--serif); letter-spacing: -.02em; }
+.riskcard .grid > div { container-type: inline-size; }
+.riskcard .grid > div b {
+  font: 600 1.25rem/1.15 var(--sans);
+  font-size: clamp(.9rem, 12.5cqi, 1.65rem);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+  overflow-wrap: normal;
+}
 .riskcard .grid > div b.neg { color: var(--bad); }
 
 /* ---------- buttons ---------- */
@@ -226,10 +233,6 @@ table.cmp .earn { display: block; color: var(--accent); font-size: .75rem; }
   #holdings .grid.figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #holdings .grid.figs > div { padding-left: 16px; border-left: 1px solid var(--line); }
   #holdings .grid.figs > div:first-child { padding-left: 0; border-left: 0; }
-  .riskcard .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .riskcard .grid > div { padding-left: 16px; border-left: 1px solid var(--line); }
-  .riskcard .grid > div:first-child { padding-left: 0; border-left: 0; }
-  .riskcard .grid > div b { font-size: 1.6rem; }
   .ticket .grid.bt { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .ticket .grid.bt > div { padding-left: 14px; border-left: 1px solid var(--line); }
   .ticket .grid.bt > div:first-child { padding-left: 0; border-left: 0; }
