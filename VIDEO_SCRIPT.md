@@ -19,6 +19,6 @@
 **Kontrol listesi:** 1080p dikey ya da yatay tek format · kişisel bakiye tutarlarını gizlemek isterseniz bulanıklaştırın · cüzdan seed/özel bilgileri asla ekranda olmasın · YouTube'a "Liste dışı" yükleyip linki `SUBMISSION.md`'ye yazın.
 
 
-## Hazır video: `docs/demo.mp4` (89 sn, 1080p, altyazılı, sessiz; Weekender adı ve yeni tasarım)
+## Hazır video: `docs/demo.mp4` (2:22, 1080p, altyazılı, İngilizce seslendirmeli; Weekender adı ve yeni tasarım)
 Sahneler: başlık → problem (TSLA −%12,2) → Solflare içinde açılış/önizleme → NVDA kartı (funding, boşluk, bilanço) → 8 haftasonu + kaldıraç (23 Kas +%33,7) → geri test (her haftasonu %50 2x: en kötü −69 $ → −34 $) → hedge özeti → TSLA replay → Pazartesi kapatma + makbuz → mainnet kontrolü (0 FAIL) → link.
 Veriler: canlı Phoenix, 8 Aralık 2026 13:56 UTC (`tools/demo-video/captured/`). Yeniden üretmek: `tools/demo-video/` içindeki replay-server.mjs (yolları kendi makinene göre düzelt), capture.py, compose.py; sonra her sahne için `ffmpeg -framerate 30 -i frames/sceneNN.jpg -vf "format=yuv420p,loop=-1:1,trim=duration=D,fade=t=in:st=0:d=0.4,fade=t=out:st=D-0.5:d=0.5" -c:v libx264 -crf 18 -preset veryfast` ve concat.
