@@ -1,0 +1,97 @@
+# AGENTS.md — handoff for any AI agent or developer picking this up
+
+Read this first. It is the single source of truth for status, rules and next steps.
+
+## 1. What this is
+**Weekend Shield**: a mobile web page, opened in Solflare's in-app browser, that lets someone who holds tokenized US stocks on Solana (xStocks: NVDAx, TSLAx, AAPLx, SPYx, QQQx, GOOGLx) hedge the weekend / earnings gap. It opens a small low-leverage isolated **short** on the matching **Phoenix Perpetuals** equity perp. The user signs every transaction in their wallet. The server never holds keys.
+
+Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (global). The judges ask: *could this be a real product people will actually use?* (real user and problem, working end-to-end demo, why Solana, execution quality). Partners: Phoenix, Solflare, World.
+**Deadline: Dec 8 2026, 16:00 ET (21:00 UTC).**
+
+## 2. Current status (Dec 8 2026)
+| Area | Status |
+|---|---|
+| Code | Feature-complete MVP. `npx tsc --noEmit -p .` clean. `npx vitest run`: **44/44 pass** |
+| Live mainnet run | **NOT YET DONE.** All Phoenix calls are typechecked against `@ellipsis-labs/rise@0.13.0` and mocked in tests, never executed against mainnet |
+| xStock mints | Filled and cross-checked with Solflare's verified token pages (`config/xstocks.json`) |
+| UI | Checked with Playwright and sample data (`docs/*.png` = **sample data, not real results**) |
+| Docs | README (EN), BENIOKU.md (TR, step-by-step for the owner), SUBMISSION.md (form copy), VIDEO_SCRIPT.md (demo script) |
+
+## 3. Immediate next steps (in order)
+1. `npm install && npm test`
+2. **`npm run doctor -- <WALLET_ADDRESS>`** checks every live assumption against mainnet and writes `doctor-report.txt`:
+   - RPC and the six mints (exist, Token-2022, Jupiter price)
+   - Phoenix market symbols and status strings, orderbook mid, perp/xStock basis
+   - funding (units, interval, sign) and 60 days of 1h candles
+   - wallet holdings, Phoenix account, position-history API
+   - **on-chain simulation** of a $1 deposit and a $10 hedge (nothing is signed or sent)
+3. Fix every FAIL/WARN. Likely spots are listed in §6.
+4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Then `npm start` → tunnel (`cloudflared tunnel --url http://localhost:8787`) → set `PUBLIC_BASE_URL` in `.env` → open the printed Solflare link on the phone → hedge about $10–20 → close it → open the receipt page and copy its URL.
+5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul / 18:00 UTC at the latest**.
+
+## 4. Hard rules (do not break)
+- **The server never signs and never holds a key.** It only builds unsigned v0 transactions (`src/tx.ts`) and relays already-signed ones (`/api/send`).
+- **No naked shorts.** `buildHedge` re-reads the wallet's xStock balance. It refuses a hedge larger than the holding (2% slack), and hedges already open on the same market count against the holding. Keep both checks.
+- **No stop-loss on the hedge, by design.** A stop would remove protection exactly in the gap.
+- **Caps.** Leverage ≤ 3 (hard ceiling in `config.ts`), notional ≤ `MAX_NOTIONAL_USD`, allow-listed symbols only, per-IP rate limit on POST routes.
+- **Atomic close.** The unwind is all-or-none (`minBaseUnitsToFill` = full size) plus the margin sweep in the same transaction.
+- **No third-party scripts at signing time.** web3.js is vendored in `web/vendor/`.
+- **Honesty.** Never present sample or simulated data as real results (screenshots, video, submission). No country-specific wording: availability follows Phoenix/xStocks terms, and the page asks the user to self-attest eligibility.
+- Do not commit `.env` or `doctor-report.txt`.
+
+## 5. Architecture / code map
+```
+src/core.ts     pure logic, fully unit-tested: validation, sizing, funding (interval inference, plain-language
+                wording), DST-aware weekend gaps (Fri US close -> Mon US open) + 8-weekend stats + liquidation
+                counting from the weekend high, holdings matching, receipts, .ics reminder, deposit math
+src/phoenix.ts  EVERY Rise SDK call (gateway interface + RisePhoenixGateway). Mock this in tests.
+src/solana.ts   JSON-RPC reads (token balances), Jupiter Price v3, relay of signed tx
+src/tx.ts       unsigned v0 tx with @solana/kit, 1232-byte check
+src/server.ts   node:http server, static web/ + JSON API (handlers() is unit-tested with a fake gateway)
+src/doctor.ts   live self-check (npm run doctor)
+src/config.ts   env + config/xstocks.json
+web/            no-build front-end: index.html + app.js (main), receipt.html + receipt.js (shareable receipt)
+test/           vitest: core.test.ts, server.test.ts
+```
+**API:**
+- GET: `/api/config`, `/api/holdings?owner`, `/api/market?symbol`, `/api/positions?owner` (adds coverage %, liquidation distance, wallet USDC), `/api/replay`, `/api/weekend-stats?symbol&weeks`, `/api/receipts?owner`, `/api/receipt?owner&id`, `/api/reminder.ics?symbol`
+- POST: `/api/build-hedge {owner,symbol,notionalUsd,leverage,withDeposit?}`, `/api/build-unwind {owner,symbol}`, `/api/build-collateral {owner,direction,usd}`, `/api/send {signedTx}`
+- A margin shortfall without `withDeposit` returns `400 {error, data:{needDepositUsd}}`. The UI then offers "Add $N USDC and hedge" (one approval, or two if the transaction is too big).
+
+**Rise SDK calls used:**
+- `api.markets().getMarkets`, `api.orderbook().getOrderbook`, `api.funding().getFundingRateHistory`
+- `api.candles().getCandlesV2` (paged in chunks of 1000 bars)
+- `api.traders().getTraderStateSnapshot`, `api.positions().getUserPositions` / `getUserPosition`
+- `api.orders().placeIsolatedMarketOrderEnhanced`
+- `ixs.buildPlaceMarketOrder` (ReduceOnly packet), `ixs.buildTransferCollateralChildToParent`, `ixs.buildDepositIxs` / `buildWithdrawIxs`
+
+## 6. Known uncertainties (`grep -rn "TODO(live)" src`)
+- Phoenix symbol naming: the resolver tries `SYM`, `SYM-PERP`, `SYMPERP`, `SYM-USD`, `SYMX`. The doctor prints all real symbols.
+- `marketStatus` strings: hedging is blocked only on /clos|halt|pause|settl|delist/.
+- Funding: timestamp units, interval and **sign convention** (positive is assumed to mean longs pay shorts). The doctor prints raw points.
+- Isolated order `side` strings ("sell") and whether the child→parent sweep succeeds in the same transaction as the close.
+- Transaction size: deposit + hedge may exceed 1232 bytes. This is handled by falling back to two approvals.
+- Mark price is approximated by the orderbook mid.
+- `ASSUMED_MMR = 0.05` is used for the liquidation-distance estimate; the SDK's `estimatedLiquidationPriceUsd` overrides it when present.
+
+## 7. Commands
+```bash
+npm install
+npm test                    # vitest, 44 tests
+npx tsc --noEmit -p .       # typecheck
+npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
+npm start                   # http://localhost:8787  (env: see .env.example)
+```
+
+## 8. Deliberately out of scope (roadmap)
+- Earnings calendar: no reliable free source; wrong dates would mislead users.
+- Auto-unwind through a delegated key: needs a careful permission design.
+- Wallet Standard support for wallets beyond Solflare / `window.solana`.
+- Revenue: a builder/referral fee where the venue supports it.
+
+## 9. Definition of done for the hackathon
+- [ ] `npm run doctor` has no FAIL
+- [ ] One real hedge opened and closed on mainnet, receipt URL saved (or, if the owner cannot trade on Phoenix, the doctor's simulation shown and **labelled as a simulation**)
+- [ ] Video ≤ 3 min uploaded (unlisted is fine)
+- [ ] SUBMISSION.md placeholders filled with true statements only
+- [ ] Submitted before the deadline, with margin
