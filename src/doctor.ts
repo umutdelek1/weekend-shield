@@ -126,8 +126,8 @@ if (!owner && opts.sample) {
     const t0 = Date.now();
     outer: for (const sym of cfg.allowedSymbols.map((x) => resolved[x]).filter(Boolean) as string[]) {
       const fills = await client.api.trades().getMarketFills(sym, { limit: 25 } as never).catch(() => ({ data: [] }));
-      for (const f of fills.data.slice(0, 12)) {
-        if (Date.now() - t0 > 35_000 || seen.size >= 30) break outer;
+      for (const f of fills.data.slice(0, 6)) {
+        if (Date.now() - t0 > 30_000 || seen.size >= 15) break outer;
         const sig = (f as { transactionSignature?: string }).transactionSignature;
         if (!sig) continue;
         const tx = await rpcCall<{ transaction?: { message?: { accountKeys?: string[] } } } | null>(cfg.rpcUrls, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);

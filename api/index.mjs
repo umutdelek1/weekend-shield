@@ -26,7 +26,7 @@ var numEnv = (env, k, d) => {
   return n;
 };
 var loadXStocks = (path = join(ROOT, "config", "xstocks.json")) => JSON.parse(readFileSync(path, "utf8")).tokens;
-var PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://solana.drpc.org", "https://api.mainnet-beta.solana.com"];
+var PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"];
 var rpcUrlsFrom = (env) => [...new Set([env.RPC_URL, ...(env.RPC_FALLBACKS ?? "").split(","), ...PUBLIC_RPCS].map((x) => (x ?? "").trim()).filter(Boolean))];
 var loadConfig = (env = process.env) => ({
   rpcUrl: rpcUrlsFrom(env)[0],
@@ -46925,6 +46925,16 @@ var num = (v) => {
   const n = typeof v === "object" && "ui" in v ? Number(v.ui) : Number(v);
   return Number.isFinite(n) ? n : null;
 };
+var withRetry = async (fn, tries = 3, baseMs = 700) => {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e4) {
+      if (i + 1 >= tries || !/429|rate.?limit/i.test(String(e4?.message ?? e4))) throw e4;
+      await new Promise((r) => setTimeout(r, baseMs * 2 ** i));
+    }
+  }
+};
 var dec = (v, digits = 9) => {
   const s2 = v.toFixed(digits);
   return s2.includes(".") ? s2.replace(/0+$/, "").replace(/\.$/, "") : s2;
@@ -46939,7 +46949,7 @@ var RisePhoenixGateway = class {
   cache = null;
   async markets() {
     if (this.cache && Date.now() - this.cache.at < 6e4) return this.cache.markets;
-    const markets = await this.client.api.markets().getMarkets();
+    const markets = await withRetry(() => this.client.api.markets().getMarkets());
     this.cache = { at: Date.now(), markets };
     return markets;
   }
@@ -46955,7 +46965,7 @@ var RisePhoenixGateway = class {
   async getMarket(symbol3) {
     const s2 = await this.resolveSymbol(symbol3);
     const m = (await this.markets()).find((x) => x.symbol === s2);
-    const ob = await this.client.api.orderbook().getOrderbook(s2);
+    const ob = await withRetry(() => this.client.api.orderbook().getOrderbook(s2));
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
@@ -46964,7 +46974,7 @@ var RisePhoenixGateway = class {
   async getFundingRates(symbol3, days) {
     const s2 = await this.resolveSymbol(symbol3);
     const endTime = Date.now();
-    const r = await this.client.api.funding().getFundingRateHistory(s2, { startTime: endTime - days * 864e5, endTime, limit: 1e3 });
+    const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s2, { startTime: endTime - days * 864e5, endTime, limit: 1e3 }));
     return r.rates;
   }
   async getCandles(symbol3, timeframe, fromMs, toMs) {
@@ -46972,23 +46982,23 @@ var RisePhoenixGateway = class {
     const stepMs = (TF_MS[timeframe] ?? 36e5) * 1e3;
     const out = /* @__PURE__ */ new Map();
     for (let from = fromMs; from < toMs; from += stepMs) {
-      const r = await this.client.api.candles().getCandlesV2(s2, { timeframe, from, to: Math.min(toMs, from + stepMs), limit: 1e3 });
+      const r = await withRetry(() => this.client.api.candles().getCandlesV2(s2, { timeframe, from, to: Math.min(toMs, from + stepMs), limit: 1e3 }));
       for (const b of r.bars) out.set(b.time, b);
     }
     return [...out.values()].sort((a, b) => a.time - b.time);
   }
   async listPositions(owner, opts = {}) {
     const marketSymbol = opts.symbol ? await this.resolveSymbol(opts.symbol) : void 0;
-    const r = await this.client.api.positions().getUserPositions(owner, { traderPdaIndex: this.pdaIndex, marketSymbol, status: opts.status, limit: opts.limit ?? 25 });
+    const r = await withRetry(() => this.client.api.positions().getUserPositions(owner, { traderPdaIndex: this.pdaIndex, marketSymbol, status: opts.status, limit: opts.limit ?? 25 }));
     return r.data;
   }
   async getPosition(owner, positionId) {
-    return this.client.api.positions().getUserPosition(owner, positionId, this.pdaIndex);
+    return withRetry(() => this.client.api.positions().getUserPosition(owner, positionId, this.pdaIndex));
   }
   async getTrader(owner) {
     let subs;
     try {
-      const res = await this.client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: this.pdaIndex });
+      const res = await withRetry(() => this.client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: this.pdaIndex }));
       subs = res.snapshot.subaccounts;
     } catch {
       return { exists: false, availableCollateralUsd: 0, positions: [] };
@@ -47014,7 +47024,7 @@ var RisePhoenixGateway = class {
       allowCrossAndIsolatedForAsset: true
       // No greaterTrigger/lessTrigger: no stop by design (a stop would remove the hedge in the gap it exists for).
     };
-    const res = await this.client.api.orders().placeIsolatedMarketOrderEnhanced(request);
+    const res = await withRetry(() => this.client.api.orders().placeIsolatedMarketOrderEnhanced(request));
     return { ixs: res.instructions, estLiqPrice: res.estimatedLiquidationPriceUsd };
   }
   async buildCollateralIxs(p) {
@@ -47269,8 +47279,8 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
       const t0 = Date.now();
       outer: for (const sym of cfg.allowedSymbols.map((x) => resolved[x]).filter(Boolean)) {
         const fills = await client.api.trades().getMarketFills(sym, { limit: 25 }).catch(() => ({ data: [] }));
-        for (const f of fills.data.slice(0, 12)) {
-          if (Date.now() - t0 > 35e3 || seen.size >= 30) break outer;
+        for (const f of fills.data.slice(0, 6)) {
+          if (Date.now() - t0 > 3e4 || seen.size >= 15) break outer;
           const sig = f.transactionSignature;
           if (!sig) continue;
           const tx = await rpcCall(cfg.rpcUrls, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);

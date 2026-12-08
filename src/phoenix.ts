@@ -73,6 +73,17 @@ export const num = (v: unknown): number | null => {
   const n = typeof v === "object" && "ui" in (v as object) ? Number((v as { ui: string }).ui) : Number(v);
   return Number.isFinite(n) ? n : null;
 };
+/** Retry Phoenix API calls that hit its rate limit (verified live: HTTP 429 {"error":"rate_limited"}). */
+export const withRetry = async <T>(fn: () => Promise<T>, tries = 3, baseMs = 700): Promise<T> => {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i + 1 >= tries || !/429|rate.?limit/i.test(String((e as Error)?.message ?? e))) throw e;
+      await new Promise((r) => setTimeout(r, baseMs * 2 ** i));
+    }
+  }
+};
 export const dec = (v: number, digits = 9): string => {
   const s = v.toFixed(digits);
   return s.includes(".") ? s.replace(/0+$/, "").replace(/\.$/, "") : s;
@@ -93,7 +104,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
 
   private async markets(): Promise<MarketCfg[]> {
     if (this.cache && Date.now() - this.cache.at < 60_000) return this.cache.markets;
-    const markets = (await this.client.api.markets().getMarkets()) as unknown as MarketCfg[];
+    const markets = (await withRetry(() => this.client.api.markets().getMarkets())) as unknown as MarketCfg[];
     this.cache = { at: Date.now(), markets };
     return markets;
   }
@@ -112,7 +123,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const s = await this.resolveSymbol(symbol);
     const m = (await this.markets()).find((x) => x.symbol === s)!;
     // TODO(live): prefer an explicit mark price field if getMarkets/exchange exposes one; mid is a proxy.
-    const ob = await this.client.api.orderbook().getOrderbook(s);
+    const ob = await withRetry(() => this.client.api.orderbook().getOrderbook(s));
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
@@ -123,7 +134,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const s = await this.resolveSymbol(symbol);
     const endTime = Date.now();
     // TODO(live): confirm startTime/endTime units (ms assumed) and the max limit.
-    const r = await this.client.api.funding().getFundingRateHistory(s, { startTime: endTime - days * 86_400_000, endTime, limit: 1000 });
+    const r = await withRetry(() => this.client.api.funding().getFundingRateHistory(s, { startTime: endTime - days * 86_400_000, endTime, limit: 1000 }));
     return r.rates;
   }
 
@@ -133,7 +144,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const stepMs = (TF_MS[timeframe] ?? 3_600_000) * 1000;
     const out = new Map<number, Bar>();
     for (let from = fromMs; from < toMs; from += stepMs) {
-      const r = await this.client.api.candles().getCandlesV2(s, { timeframe, from, to: Math.min(toMs, from + stepMs), limit: 1000 });
+      const r = await withRetry(() => this.client.api.candles().getCandlesV2(s, { timeframe, from, to: Math.min(toMs, from + stepMs), limit: 1000 }));
       for (const b of r.bars) out.set(b.time, b);
     }
     return [...out.values()].sort((a, b) => a.time - b.time);
@@ -141,19 +152,19 @@ export class RisePhoenixGateway implements PhoenixGateway {
 
   async listPositions(owner: string, opts: { symbol?: string; status?: "open" | "closed"; limit?: number } = {}): Promise<PositionRecord[]> {
     const marketSymbol = opts.symbol ? await this.resolveSymbol(opts.symbol) : undefined;
-    const r = await this.client.api.positions().getUserPositions(owner, { traderPdaIndex: this.pdaIndex, marketSymbol, status: opts.status, limit: opts.limit ?? 25 });
+    const r = await withRetry(() => this.client.api.positions().getUserPositions(owner, { traderPdaIndex: this.pdaIndex, marketSymbol, status: opts.status, limit: opts.limit ?? 25 }));
     return r.data;
   }
 
   async getPosition(owner: string, positionId: string): Promise<PositionRecord> {
-    return this.client.api.positions().getUserPosition(owner, positionId, this.pdaIndex);
+    return withRetry(() => this.client.api.positions().getUserPosition(owner, positionId, this.pdaIndex));
   }
 
   async getTrader(owner: string): Promise<TraderView> {
     // TODO(live): the snapshot throws/404s for a wallet that never used Phoenix; treated as empty.
     let subs: RawSub[];
     try {
-      const res = await this.client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: this.pdaIndex });
+      const res = await withRetry(() => this.client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: this.pdaIndex }));
       subs = res.snapshot.subaccounts as unknown as RawSub[];
     } catch {
       return { exists: false, availableCollateralUsd: 0, positions: [] };
@@ -180,7 +191,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
       allowCrossAndIsolatedForAsset: true,
       // No greaterTrigger/lessTrigger: no stop by design (a stop would remove the hedge in the gap it exists for).
     };
-    const res = await this.client.api.orders().placeIsolatedMarketOrderEnhanced(request as never);
+    const res = await withRetry(() => this.client.api.orders().placeIsolatedMarketOrderEnhanced(request as never));
     return { ixs: res.instructions as Ix[], estLiqPrice: res.estimatedLiquidationPriceUsd };
   }
 

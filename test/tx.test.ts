@@ -34,9 +34,21 @@ describe("RPC fallback", () => {
   });
   it("orders RPC_URL, RPC_FALLBACKS, then public endpoints without duplicates", async () => {
     const { loadConfig } = await import("../src/config.js");
-    const c = loadConfig({ RPC_URL: "https://my.rpc", RPC_FALLBACKS: "https://two.rpc, https://solana.drpc.org" } as NodeJS.ProcessEnv);
+    const c = loadConfig({ RPC_URL: "https://my.rpc", RPC_FALLBACKS: "https://two.rpc, https://solana-rpc.publicnode.com" } as NodeJS.ProcessEnv);
     expect(c.rpcUrl).toBe("https://my.rpc");
-    expect(c.rpcUrls.slice(0, 3)).toEqual(["https://my.rpc", "https://two.rpc", "https://solana.drpc.org"]);
+    expect(c.rpcUrls.slice(0, 3)).toEqual(["https://my.rpc", "https://two.rpc", "https://solana-rpc.publicnode.com"]);
     expect(new Set(c.rpcUrls).size).toBe(c.rpcUrls.length);
+  });
+});
+
+describe("Phoenix 429 retry", () => {
+  it("retries rate-limited calls and rethrows other errors immediately", async () => {
+    const { withRetry } = await import("../src/phoenix.js");
+    let n = 0;
+    expect(await withRetry(async () => { if (++n < 3) throw new Error('HTTP 429 {"error":"rate_limited"}'); return "ok"; }, 3, 1)).toBe("ok");
+    expect(n).toBe(3);
+    let m = 0;
+    await expect(withRetry(async () => { m++; throw new Error("HTTP 400 bad"); }, 3, 1)).rejects.toThrow(/400/);
+    expect(m).toBe(1);
   });
 });

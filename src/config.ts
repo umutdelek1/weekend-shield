@@ -51,7 +51,8 @@ export const loadXStocks = (path = join(ROOT, "config", "xstocks.json")): XStock
   (JSON.parse(readFileSync(path, "utf8")) as { tokens: XStockEntry[] }).tokens;
 
 /** RPC_URL first (a private one, e.g. Helius, is best), then RPC_FALLBACKS, then free public endpoints. */
-const PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://solana.drpc.org", "https://api.mainnet-beta.solana.com"];
+// Verified live Dec 8 2026: publicnode and mainnet-beta answer from Vercel; drpc requires a paid plan for Solana.
+const PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://api.mainnet-beta.solana.com"];
 const rpcUrlsFrom = (env: NodeJS.ProcessEnv): string[] =>
   [...new Set([env.RPC_URL, ...(env.RPC_FALLBACKS ?? "").split(","), ...PUBLIC_RPCS].map((x) => (x ?? "").trim()).filter(Boolean))];
 
