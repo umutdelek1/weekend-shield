@@ -1,4 +1,4 @@
-// Serves the real web/ UI with API responses captured live from weekender-sol.vercel.app (Dec 8 2026 13:56 UTC).
+// Serves the real web/ UI with API responses captured live from weekend-shield.vercel.app (Dec 8 2026 13:56 UTC).
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
@@ -9,7 +9,8 @@ const cap = (f) => readFileSync(join(CAP, f), "utf8");
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), s = (u.searchParams.get("symbol") || "").toUpperCase();
   switch (u.pathname) {
-    case "/api/config": return j(res, { caps: { maxNotionalUsd: 2000, maxLeverage: 3 }, allowedSymbols: ["NVDA","TSLA","AAPL","SPY","QQQ","GOOGL"], demoMode: true });
+    case "/api/config": return j(res, cap("config.json"));
+    case "/api/compare": return j(res, cap("compare.json"));
     case "/api/market": return existsSync(join(CAP, `market-${s}.json`)) ? j(res, cap(`market-${s}.json`)) : j(res, { error: "not captured" }, 502);
     case "/api/weekend-stats": return j(res, cap(`stats-${s}.json`));
     case "/api/quote": return j(res, cap(`quote-NVDA.json`));

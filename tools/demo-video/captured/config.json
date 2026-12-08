@@ -1,0 +1,1 @@
+{"caps":{"maxNotionalUsd":2000,"maxLeverage":3},"allowedSymbols":["NVDA","TSLA","AAPL","SPY","QQQ","GOOGL"],"publicBaseUrl":"","demoMode":true,"marketBreak":{"closeAt":1797022800000,"reopenAt":1797258600000,"hours":65.5,"holidays":[],"earlyClose":false,"active":false,"long":false}}
