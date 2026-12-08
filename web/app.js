@@ -37,8 +37,17 @@ async function signAndSend(txB64) {
   const tx = VersionedTransaction.deserialize(b64ToBytes(txB64));
   const signed = await wallet.signTransaction(tx);
   const res = await api("/api/send", { signedTx: bytesToB64(signed.serialize()) });
-  log(`Sent: ${res.signature}`);
-  return res;
+  log(`Sent: ${res.signature} — waiting for confirmation…`);
+  // Wait until the transaction is confirmed on chain (or fails), so the UI never claims success too early.
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const s = await api(`/api/status?sig=${res.signature}`).catch(() => null);
+    if (!s) continue;
+    if (s.err) throw new Error(`Transaction failed on chain: ${JSON.stringify(s.err)}. Nothing changed. See ${res.explorer}`);
+    if (s.ok) { log(`Confirmed: ${res.explorer}`); return { ...res, confirmed: true }; }
+  }
+  log(`Not confirmed after 30 s. It may still land, or the blockhash expired: check ${res.explorer} before retrying.`);
+  return { ...res, confirmed: false };
 }
 
 $("#connect").onclick = async () => {
@@ -153,9 +162,9 @@ async function renderHolding(el, h) {
           // Too big for one transaction: deposit first (approval 1), then rebuild the hedge (approval 2).
           try {
             const dep = await api("/api/build-collateral", { owner, direction: "deposit", usd: e2.data.needDepositUsd });
-            await signAndSend(dep.tx);
-            log("Deposit sent. Building the hedge…");
-            await new Promise((r) => setTimeout(r, 5000));
+            const d1 = await signAndSend(dep.tx);
+            if (!d1.confirmed) return log("Deposit not confirmed yet; wait a moment, then press Reduce weekend risk again.");
+            log("Deposit confirmed. Building the hedge…");
             show(await api("/api/build-hedge", req));
           } catch (e3) { log(`Deposit or hedge failed: ${e3.message}`); }
         }
@@ -167,7 +176,7 @@ async function renderHolding(el, h) {
     if (!pending) return;
     try {
       const r = await signAndSend(pending.tx);
-      el.querySelector(".summary").innerHTML = `Hedge sent. <a href="${r.explorer}" target="_blank" rel="noopener">View on Solscan</a>.<br>${reminderLink(h.phoenix)} so you remember to close it after Monday's open.`;
+      el.querySelector(".summary").innerHTML = `${r.confirmed ? "✅ Hedge confirmed on chain." : "Hedge sent (not confirmed yet)."} <a href="${r.explorer}" target="_blank" rel="noopener">View on Solscan</a>.<br>${reminderLink(h.phoenix)} so you remember to close it after Monday's open.`;
       setTimeout(loadPositions, 4000);
     } catch (e) { log(`Hedge failed: ${e.message} (blockhash expires in ~1 min: rebuild if it took long)`); }
     pending = null;

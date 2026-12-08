@@ -121,3 +121,39 @@ describe("receipts, stats, reminder", () => {
     expect(r.ics).toContain("NVDA");
   });
 });
+
+describe("market cache", () => {
+  it("serves repeated /api/market calls from one Phoenix fetch within the TTL", async () => {
+    const d = mkDeps();
+    let calls = 0;
+    const orig = d.phoenix.getMarket;
+    d.phoenix.getMarket = async (s) => { calls++; return orig(s); };
+    const h = handlers(d);
+    await Promise.all([h.market("NVDA"), h.market("nvda"), h.market("NVDA")]);
+    expect(calls).toBe(1);
+    await h.market("TSLA");
+    expect(calls).toBe(2);
+  });
+  it("memo drops failed entries so the next call retries", async () => {
+    const { memo } = await import("../src/server.js");
+    const m = memo<number>(10_000);
+    let n = 0;
+    await expect(m("k", async () => { n++; throw new Error("boom"); })).rejects.toThrow("boom");
+    expect(await m("k", async () => { n++; return 7; })).toBe(7);
+    expect(n).toBe(2);
+  });
+});
+
+describe("transaction status", () => {
+  const SIG = "5".repeat(87);
+  it("reports confirmed, failed and unknown", async () => {
+    const d = mkDeps();
+    d.status = async () => ({ confirmation: "confirmed", err: null });
+    expect((await handlers(d).status(SIG)).ok).toBe(true);
+    d.status = async () => ({ confirmation: "confirmed", err: { InstructionError: [1, { Custom: 6028 }] } });
+    expect((await handlers(d).status(SIG)).ok).toBe(false);
+    d.status = async () => ({ confirmation: null, err: null });
+    expect((await handlers(d).status(SIG)).ok).toBe(false);
+    await expect(handlers(d).status("not-a-sig")).rejects.toThrow(/bad signature/);
+  });
+});

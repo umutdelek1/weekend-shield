@@ -9019,8 +9019,8 @@ function handleArrayResult(result, final, index) {
 }
 var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
   $ZodType.init(inst, def);
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
     if (!Array.isArray(input2)) {
@@ -9032,7 +9032,7 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
       });
       return payload;
     }
-    payload.value = memo3 ? memo3.alloc(inst, payload, Array(input2.length), ctx) : Array(input2.length);
+    payload.value = memo4 ? memo4.alloc(inst, payload, Array(input2.length), ctx) : Array(input2.length);
     const proms = [];
     const abortEarly = ctx?.abortEarly;
     for (let i = 0; i < input2.length; i++) {
@@ -9192,8 +9192,8 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   const isObject3 = isObject2;
   const catchall = def.catchall;
   let value;
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
@@ -9206,7 +9206,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
       });
       return payload;
     }
-    payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
+    payload.value = memo4 ? memo4.alloc(inst, payload, {}, ctx) : {};
     const proms = [];
     const shape = value.shape;
     const abortEarly = ctx?.abortEarly;
@@ -9239,11 +9239,11 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   $ZodObject.init(inst, def);
   const superParse = inst._zod.parse;
   const _normalized = cached(() => normalizeDef(def));
-  const memo3 = globalConfig.memoizer;
+  const memo4 = globalConfig.memoizer;
   const generateFastpass = (shape) => {
     const normalized = _normalized.value;
     const syms = normalized.symbolKeys;
-    const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo3, syms });
+    const doc = new Doc(["payload", "ctx"], { shape, inst, memo: memo4, syms });
     const parseStr = (k) => `shape[${k}]._zod.run({ value: input[${k}], issues: [] }, ctx)`;
     const prefixStr = (id, k) => `
           let ${id}_ab = false;
@@ -9263,7 +9263,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     for (const key of normalized.allKeys) {
       ids[key] = `key_${counter++}`;
     }
-    doc.write(memo3 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
+    doc.write(memo4 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
     for (const key of normalized.allKeys) {
       if (key === "__proto__")
         continue;
@@ -9697,8 +9697,8 @@ function handleIntersectionResults(result, left, right) {
 var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
   $ZodType.init(inst, def);
   const items = def.items;
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
     if (!Array.isArray(input2)) {
@@ -9710,7 +9710,7 @@ var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
       });
       return payload;
     }
-    payload.value = memo3 ? memo3.alloc(inst, payload, [], ctx) : [];
+    payload.value = memo4 ? memo4.alloc(inst, payload, [], ctx) : [];
     const proms = [];
     const optinStart = getTupleOptStart(items, "optin");
     const optoutStart = getTupleOptStart(items, "optout");
@@ -9819,8 +9819,8 @@ function handleTupleResults(itemResults, final, items, input2, optoutStart) {
 }
 var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
   $ZodType.init(inst, def);
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
     if (!isPlainObject(input2)) {
@@ -9835,7 +9835,7 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
     const proms = [];
     const values = def.keyType._zod.values;
     if (values && !def.partial) {
-      payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
+      payload.value = memo4 ? memo4.alloc(inst, payload, {}, ctx) : {};
       const recordKeys = /* @__PURE__ */ new Set();
       for (const key of values) {
         if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
@@ -9899,7 +9899,7 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
         });
       }
     } else {
-      payload.value = memo3 ? memo3.alloc(inst, payload, {}, ctx) : {};
+      payload.value = memo4 ? memo4.alloc(inst, payload, {}, ctx) : {};
       let unrecognized;
       for (const key of Reflect.ownKeys(input2)) {
         if (key === "__proto__")
@@ -9974,8 +9974,8 @@ var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
 });
 var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
   $ZodType.init(inst, def);
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
     if (!(input2 instanceof Map)) {
@@ -9988,7 +9988,7 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
       return payload;
     }
     const proms = [];
-    payload.value = memo3 ? memo3.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
+    payload.value = memo4 ? memo4.alloc(inst, payload, /* @__PURE__ */ new Map(), ctx) : /* @__PURE__ */ new Map();
     const abortEarly = ctx?.abortEarly;
     let seen = payload.issues.length;
     for (const [key, value] of input2) {
@@ -10045,8 +10045,8 @@ function handleMapResult(keyResult, valueResult, final, key, input2, inst, ctx) 
 }
 var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
   $ZodType.init(inst, def);
-  const memo3 = globalConfig.memoizer;
-  memo3?.attach(inst);
+  const memo4 = globalConfig.memoizer;
+  memo4?.attach(inst);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
     if (!(input2 instanceof Set)) {
@@ -10059,7 +10059,7 @@ var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
       return payload;
     }
     const proms = [];
-    payload.value = memo3 ? memo3.alloc(inst, payload, /* @__PURE__ */ new Set(), ctx) : /* @__PURE__ */ new Set();
+    payload.value = memo4 ? memo4.alloc(inst, payload, /* @__PURE__ */ new Set(), ctx) : /* @__PURE__ */ new Set();
     const abortEarly = ctx?.abortEarly;
     let seen = payload.issues.length;
     for (const item of input2) {
@@ -47144,6 +47144,11 @@ var getTokenBalances = async (rpcUrl, owner, f = fetch) => {
   }
   return out;
 };
+var txStatus = async (rpcUrl, signature, f = fetch) => {
+  const r = await rpcCall(rpcUrl, "getSignatureStatuses", [[signature], { searchTransactionHistory: false }], f);
+  const v = r.value?.[0];
+  return { confirmation: v?.confirmationStatus ?? null, err: v?.err ?? null };
+};
 var sendRawTx = (rpcUrl, signedTxBase64, f = fetch) => rpcCall(rpcUrl, "sendTransaction", [signedTxBase64, { encoding: "base64", skipPreflight: false, maxRetries: 3 }], f);
 var jupiterPrice = async (mint, apiKey = "", f = fetch) => {
   try {
@@ -47373,9 +47378,24 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
 };
 
 // src/server.ts
-var json2 = (res, code, body) => {
-  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+var json2 = (res, code, body, cacheSeconds = 0) => {
+  const cc = code === 200 && cacheSeconds > 0 ? `public, max-age=0, s-maxage=${cacheSeconds}, stale-while-revalidate=${cacheSeconds * 2}` : "no-store";
+  res.writeHead(code, { "content-type": "application/json", "cache-control": cc });
   res.end(JSON.stringify(body));
+};
+var memo3 = (ttlMs) => {
+  const store = /* @__PURE__ */ new Map();
+  return (key, fn) => {
+    const hit = store.get(key);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.p;
+    const p = fn().catch((e4) => {
+      store.delete(key);
+      throw e4;
+    });
+    store.set(key, { at: Date.now(), p });
+    if (store.size > 500) store.clear();
+    return p;
+  };
 };
 var readBody = async (req) => {
   const pre = req.body;
@@ -47410,9 +47430,13 @@ var handlers = (d) => {
     if (list.length === 0 && d.cfg.demoMode) list = [demoHolding(d.cfg.xstocks)];
     return { owner, holdings: list };
   };
-  const market = async (symbol3) => {
+  const marketCache = memo3(15e3);
+  const market = (symbol3) => {
     const sym = symbol3.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    return marketCache(sym, () => marketUncached(sym));
+  };
+  const marketUncached = async (sym) => {
     const now = Date.now();
     const [m, rates, bars] = await Promise.all([
       d.phoenix.getMarket(sym),
@@ -47594,7 +47618,12 @@ var handlers = (d) => {
     const signature = await d.send(d.cfg.rpcUrls, s2);
     return { signature, explorer: `https://solscan.io/tx/${signature}` };
   };
-  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, weekendStats, receipts, receipt, reminder };
+  const status = async (sig) => {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(sig)) throw new ValidationError("bad signature");
+    const s2 = await (d.status ?? txStatus)(d.cfg.rpcUrls, sig);
+    return { signature: sig, ...s2, ok: s2.err === null && (s2.confirmation === "confirmed" || s2.confirmation === "finalized") };
+  };
+  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, status, weekendStats, receipts, receipt, reminder };
 };
 var limiter = (perMinute) => {
   const hits = /* @__PURE__ */ new Map();
@@ -47630,11 +47659,11 @@ var createRequestHandler = (d, opts = {}) => {
           case "GET /api/holdings":
             return json2(res, 200, await h.holdings(q("owner")));
           case "GET /api/market":
-            return json2(res, 200, await h.market(q("symbol")));
+            return json2(res, 200, await h.market(q("symbol")), 15);
           case "GET /api/positions":
             return json2(res, 200, await h.positions(q("owner")));
           case "GET /api/replay":
-            return json2(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1e3, Number(q("ratio")) || 1));
+            return json2(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1e3, Number(q("ratio")) || 1), 300);
           case "GET /api/doctor": {
             if (!allowDoctor(ip(req))) return json2(res, 429, { error: "Too many checks, wait a minute." });
             const owner = q("owner");
@@ -47642,7 +47671,9 @@ var createRequestHandler = (d, opts = {}) => {
             return json2(res, 200, await runDoctor(d.cfg, owner, void 0, { sample: !owner && q("sample") === "1" }));
           }
           case "GET /api/weekend-stats":
-            return json2(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
+            return json2(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
+          case "GET /api/status":
+            return json2(res, 200, await h.status(q("sig")));
           case "GET /api/receipts":
             return json2(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt":
@@ -47687,7 +47718,8 @@ var prodDeps = (cfg) => ({
   rpc: blockhashRpc(cfg.rpcUrls),
   getBalances: getTokenBalances,
   price: jupiterPrice,
-  send: sendRawTx
+  send: sendRawTx,
+  status: txStatus
 });
 var isMain = !process.env.VERCEL && process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop());
 if (isMain) {

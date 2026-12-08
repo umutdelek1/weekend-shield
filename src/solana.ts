@@ -73,6 +73,13 @@ export const getTokenBalances = async (rpcUrl: RpcUrls, owner: string, f: Fetch 
   return out;
 };
 
+/** Landing status of a sent transaction: null until an RPC has seen it. */
+export const txStatus = async (rpcUrl: RpcUrls, signature: string, f: Fetch = fetch): Promise<{ confirmation: string | null; err: unknown }> => {
+  const r = await rpcCall<{ value: ({ confirmationStatus?: string; err: unknown } | null)[] }>(rpcUrl, "getSignatureStatuses", [[signature], { searchTransactionHistory: false }], f);
+  const v = r.value?.[0];
+  return { confirmation: v?.confirmationStatus ?? null, err: v?.err ?? null };
+};
+
 /** Relays an already-signed transaction. The server never signs. */
 export const sendRawTx = (rpcUrl: RpcUrls, signedTxBase64: string, f: Fetch = fetch): Promise<string> =>
   rpcCall<string>(rpcUrl, "sendTransaction", [signedTxBase64, { encoding: "base64", skipPreflight: false, maxRetries: 3 }], f);

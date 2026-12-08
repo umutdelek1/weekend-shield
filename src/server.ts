@@ -12,7 +12,7 @@ import {
   replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
-import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
+import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx, txStatus } from "./solana.js";
 import { runDoctor } from "./doctor.js";
 import { buildUnsignedTx, isComputeBudgetIx, type Rpc } from "./tx.js";
 
@@ -23,11 +23,27 @@ export interface Deps {
   getBalances: typeof getTokenBalances;
   price: typeof jupiterPrice;
   send: typeof sendRawTx;
+  status?: typeof txStatus;
 }
 
-const json = (res: ServerResponse, code: number, body: unknown) => {
-  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+/** cacheSeconds > 0: public data only (never wallet-specific), cached at the Vercel edge across instances. */
+const json = (res: ServerResponse, code: number, body: unknown, cacheSeconds = 0) => {
+  const cc = code === 200 && cacheSeconds > 0 ? `public, max-age=0, s-maxage=${cacheSeconds}, stale-while-revalidate=${cacheSeconds * 2}` : "no-store";
+  res.writeHead(code, { "content-type": "application/json", "cache-control": cc });
   res.end(JSON.stringify(body));
+};
+
+/** In-memory TTL cache with in-flight de-duplication (one Phoenix fetch per key per TTL per instance). */
+export const memo = <T>(ttlMs: number) => {
+  const store = new Map<string, { at: number; p: Promise<T> }>();
+  return (key: string, fn: () => Promise<T>): Promise<T> => {
+    const hit = store.get(key);
+    if (hit && Date.now() - hit.at < ttlMs) return hit.p;
+    const p = fn().catch((e) => { store.delete(key); throw e; });
+    store.set(key, { at: Date.now(), p });
+    if (store.size > 500) store.clear();
+    return p;
+  };
 };
 
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
@@ -64,9 +80,13 @@ export const handlers = (d: Deps) => {
     return { owner, holdings: list };
   };
 
-  const market = async (symbol: string) => {
+  const marketCache = memo<unknown>(15_000);
+  const market = (symbol: string) => {
     const sym = symbol.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    return marketCache(sym, () => marketUncached(sym)) as ReturnType<typeof marketUncached>;
+  };
+  const marketUncached = async (sym: string) => {
     const now = Date.now();
     const [m, rates, bars] = await Promise.all([
       d.phoenix.getMarket(sym),
@@ -269,7 +289,14 @@ export const handlers = (d: Deps) => {
     return { signature, explorer: `https://solscan.io/tx/${signature}` };
   };
 
-  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send, weekendStats, receipts, receipt, reminder };
+  /** Poll target for the UI after /api/send: has the transaction landed, and did it fail? */
+  const status = async (sig: string) => {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(sig)) throw new ValidationError("bad signature");
+    const s = await (d.status ?? txStatus)(d.cfg.rpcUrls, sig);
+    return { signature: sig, ...s, ok: s.err === null && (s.confirmation === "confirmed" || s.confirmation === "finalized") };
+  };
+
+  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send, status, weekendStats, receipts, receipt, reminder };
 };
 
 /** Tiny per-IP limiter for transaction-building routes (no keys at risk, but keeps RPC/API quotas sane). */
@@ -308,16 +335,17 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
           case "GET /api/config":
             return json(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode });
           case "GET /api/holdings": return json(res, 200, await h.holdings(q("owner")));
-          case "GET /api/market": return json(res, 200, await h.market(q("symbol")));
+          case "GET /api/market": return json(res, 200, await h.market(q("symbol")), 15);
           case "GET /api/positions": return json(res, 200, await h.positions(q("owner")));
-          case "GET /api/replay": return json(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1000, Number(q("ratio")) || 1));
+          case "GET /api/replay": return json(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1000, Number(q("ratio")) || 1), 300);
           case "GET /api/doctor": {
             if (!allowDoctor(ip(req))) return json(res, 429, { error: "Too many checks, wait a minute." });
             const owner = q("owner");
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
             return json(res, 200, await runDoctor(d.cfg, owner, undefined, { sample: !owner && q("sample") === "1" }));
           }
-          case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
+          case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
+          case "GET /api/status": return json(res, 200, await h.status(q("sig")));
           case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));
           case "GET /api/reminder.ics": {
@@ -361,6 +389,7 @@ export const prodDeps = (cfg: Config): Deps => ({
   getBalances: getTokenBalances,
   price: jupiterPrice,
   send: sendRawTx,
+  status: txStatus,
 });
 
 const isMain = !process.env.VERCEL && process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop()!);
