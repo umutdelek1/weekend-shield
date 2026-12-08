@@ -17,7 +17,7 @@ import {
   Side,
   type PhoenixClient,
 } from "@ellipsis-labs/rise";
-import type { Bar, FundingPoint, PositionRecord } from "./core.js";
+import { nextEarnings, type Bar, type EarningsDate, type FundingPoint, type PositionRecord } from "./core.js";
 import type { Ix } from "./tx.js";
 
 export const QUOTE_LOTS_PER_USD = 1_000_000;
@@ -29,6 +29,8 @@ export interface MarketInfo {
   markPrice: number;
   tickSize: number;
   baseLotsDecimals: number;
+  /** Next earnings report from Phoenix market metadata, if any. */
+  nextEarnings?: EarningsDate | null;
 }
 
 export interface HedgePosition {
@@ -81,6 +83,8 @@ interface MarketCfg {
   marketStatus: string;
   tickSize: number;
   baseLotsDecimals: number;
+  /** Phoenix market metadata (verified live Dec 8 2026): earningsDatesV2 = [{date:"YYYY-MM-DD", time:"amc"|"bmo"|null}] */
+  metadata?: { earningsDatesV2?: EarningsDate[] | null };
 }
 
 export class RisePhoenixGateway implements PhoenixGateway {
@@ -112,7 +116,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
-    return { symbol: s, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
+    return { symbol: s, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
   }
 
   async getFundingRates(symbol: string, days: number): Promise<FundingPoint[]> {

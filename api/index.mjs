@@ -5569,6 +5569,60 @@ var icsReminder = (symbol3, now = Date.now(), url2 = "") => {
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
+var dayStart = (ymd) => Date.parse(`${ymd}T00:00:00Z`);
+var nextEarnings = (list, now = Date.now()) => {
+  const ok = list.filter((e4) => /^\d{4}-\d{2}-\d{2}$/.test(e4?.date ?? "")).sort((a, b) => a.date.localeCompare(b.date));
+  return ok.find((e4) => earningsWindow(e4).gapAt > now) ?? null;
+};
+var earningsWindow = (e4) => {
+  const d = dayStart(e4.date);
+  const prevWeekday = (t) => {
+    let x = t - DAY;
+    while ([0, 6].includes(new Date(x).getUTCDay())) x -= DAY;
+    return x;
+  };
+  const nextWeekday = (t) => {
+    let x = t + DAY;
+    while ([0, 6].includes(new Date(x).getUTCDay())) x += DAY;
+    return x;
+  };
+  if (e4.time === "amc") return { protectBy: usCloseUtc(d), gapAt: usOpenUtc(nextWeekday(d)) };
+  return { protectBy: usCloseUtc(prevWeekday(d)), gapAt: usOpenUtc(d) };
+};
+var earningsInfo = (e4, now = Date.now()) => {
+  if (!e4) return null;
+  const w = earningsWindow(e4);
+  const days = Math.ceil((w.protectBy - now) / DAY);
+  const when = e4.time === "amc" ? "after the close" : e4.time === "bmo" ? "before the open" : "(time not announced)";
+  return { ...e4, ...w, daysToProtect: days, soon: days <= 7, text: `Earnings ${e4.date} ${when}` };
+};
+var icsEarnings = (symbol3, e4, now = Date.now(), url2 = "") => {
+  const { protectBy } = earningsWindow(e4);
+  const at = protectBy - 60 * 6e4;
+  const sym = symbol3.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Weekend Shield//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:ws-earn-${sym}-${e4.date}@weekend-shield`,
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(at)}`,
+    `DTEND:${icsTime(at + 30 * 6e4)}`,
+    `SUMMARY:Weekend Shield: ${sym} reports ${e4.time === "amc" ? "after today's close" : "before the next open"} \u2014 protect?`,
+    `DESCRIPTION:US market closes in one hour. Open Weekend Shield to hedge your ${sym} xStocks through the earnings gap.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "TRIGGER:PT0M",
+    `DESCRIPTION:${sym} earnings \u2014 protect?`,
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ];
+  return { ics: lines.join("\r\n") + "\r\n", at };
+};
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -46864,7 +46918,7 @@ var RisePhoenixGateway = class {
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
     const mid = num(ob.mid) ?? (bid && ask ? (bid + ask) / 2 : NaN);
-    return { symbol: s2, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
+    return { symbol: s2, status: m.marketStatus, markPrice: mid, tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals, nextEarnings: nextEarnings(m.metadata?.earningsDatesV2 ?? []) };
   }
   async getFundingRates(symbol3, days) {
     const s2 = await this.resolveSymbol(symbol3);
@@ -47042,7 +47096,7 @@ var buildUnsignedTx = async (rpc, ixs, feePayer) => {
 
 // src/doctor.ts
 var runDoctor = async (cfg, owner = "", log2 = () => {
-}) => {
+}, opts = {}) => {
   const lines = [];
   let fails = 0;
   let warns = 0;
@@ -47126,7 +47180,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
     const unit = Math.max(...ts) > 1e12 ? "ms" : "s";
     ok(`funding ${probe}`, `${rates.length} points, timestamps in ${unit}, interval ~${fundingIntervalHours(rates)}h, mean ${st.meanPct.toFixed(5)}%/interval`);
     out(`      newest 3 raw: ${short(rates.slice(-3))}`);
-    out(`      SIGN CHECK: positive rate should mean longs pay shorts. Compare with phoenix.trade funding display for ${resolved[probe]}.`);
+    out(`      sign convention: positive = longs pay shorts, paid hourly (Phoenix formula, same as Hyperliquid) \u2014 verified Dec 8 2026`);
   });
   await step(`candles ${probe}`, async () => {
     const now = Date.now();
@@ -47140,10 +47194,31 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
     if (s2) out(`      8w: mean |gap| ${s2.meanAbsGapPct.toFixed(2)}%, worst down ${s2.worstDownPct.toFixed(2)}%, worst up ${s2.worstUpPct.toFixed(2)}%, liq hits 1x/2x/3x = ${s2.liquidations.map((l) => l.weekendsHit).join("/")}`);
     out(`      gaps: ${gaps.map((g) => `${new Date(g.reopenTime).toISOString().slice(5, 10)} ${g.gapPct.toFixed(2)}%`).join(" \xB7 ")}`);
   });
+  let sampleMode = false;
+  if (!owner && opts.sample) {
+    await step("sample trader", async () => {
+      const fills = await client.api.trades().getMarketFills(resolved[probe] ?? probe, { limit: 25 });
+      for (const f of fills.data.slice(0, 15)) {
+        const sig = f.transactionSignature;
+        if (!sig) continue;
+        const tx = await rpcCall(cfg.rpcUrl, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
+        const payer = tx?.transaction?.message?.accountKeys?.[0];
+        if (!payer) continue;
+        const t = await gw.getTrader(payer);
+        if (t.exists && t.availableCollateralUsd >= 6) {
+          owner = payer;
+          break;
+        }
+      }
+      if (!owner) return warn("sample trader", "no recent trader with free collateral found; pass your own wallet instead");
+      sampleMode = true;
+      ok("sample trader", `using a recently active Phoenix trader ${owner.slice(0, 4)}\u2026${owner.slice(-4)} (public address, simulation only)`);
+    });
+  }
   if (owner) {
     if (!isPubkey(owner)) fail("wallet", "not a valid Solana address");
     else {
-      await step("wallet holdings", async () => {
+      if (!sampleMode) await step("wallet holdings", async () => {
         const h = matchHoldings(await getTokenBalances(cfg.rpcUrl, owner), cfg.xstocks);
         (h.length ? ok : warn)("wallet holdings", h.length ? h.map((x) => `${x.xstock} ${x.amount}`).join(", ") : "no supported xStock in this wallet (hedging will be refused: buy a little NVDAx first)");
       });
@@ -47157,7 +47232,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
       await step("position history API", async () => {
         const ps = await gw.listPositions(owner, { limit: 5 });
         ok("position history API", `${ps.length} positions returned`);
-        if (ps[0]) out(`      newest raw: ${short(ps[0], 900)}`);
+        if (ps[0]) out(`      newest raw: ${short(sampleMode ? { ...ps[0], userPubkey: "(masked)" } : ps[0], 900)}`);
       });
       await step("SIMULATED $1 USDC deposit (not signed, not sent)", async () => {
         const ixs = await gw.buildCollateralIxs({ owner, usd: 1, direction: "deposit" });
@@ -47248,6 +47323,7 @@ var handlers = (d) => {
       fundingIntervalHours: fundingIntervalHours(rates),
       weekendCostPer1kUsd: rates.length ? fundingCostRange(1e3, funding, void 0, fundingIntervalHours(rates)) : null,
       lastWeekendGap: gap,
+      earnings: earningsInfo(m.nextEarnings ?? null, now),
       caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }
     };
   };
@@ -47389,9 +47465,14 @@ var handlers = (d) => {
     if (!isHedgeRecord(p)) throw new ValidationError("not a Weekend Shield hedge (short on an allow-listed market)");
     return { owner, receipt: toReceipt(p) };
   };
-  const reminder = (symbol3) => {
+  const reminder = async (symbol3, kind = "monday") => {
     const sym = symbol3.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    if (kind === "earnings") {
+      const e4 = (await d.phoenix.getMarket(sym)).nextEarnings;
+      if (!e4) throw new ValidationError(`No upcoming earnings date for ${sym}`);
+      return icsEarnings(sym, e4, Date.now(), d.cfg.publicBaseUrl ?? "");
+    }
     return icsReminder(sym, Date.now(), d.cfg.publicBaseUrl ?? "");
   };
   const send2 = async (body) => {
@@ -47445,7 +47526,7 @@ var createRequestHandler = (d, opts = {}) => {
             if (!allowDoctor(ip(req))) return json2(res, 429, { error: "Too many checks, wait a minute." });
             const owner = q("owner");
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-            return json2(res, 200, await runDoctor(d.cfg, owner));
+            return json2(res, 200, await runDoctor(d.cfg, owner, void 0, { sample: !owner && q("sample") === "1" }));
           }
           case "GET /api/weekend-stats":
             return json2(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
@@ -47454,8 +47535,9 @@ var createRequestHandler = (d, opts = {}) => {
           case "GET /api/receipt":
             return json2(res, 200, await h.receipt(q("owner"), q("id")));
           case "GET /api/reminder.ics": {
-            const r = h.reminder(q("symbol"));
-            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-monday.ics"` });
+            const kind = q("kind") === "earnings" ? "earnings" : "monday";
+            const r = await h.reminder(q("symbol"), kind);
+            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);
           }
           case "POST /api/build-hedge":

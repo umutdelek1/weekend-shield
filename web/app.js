@@ -86,6 +86,7 @@ async function renderHolding(el, h) {
       <div><span>xStock price</span>${usd(m.xstockPrice)}</div>
       <div><span>Basis (perp vs xStock)</span>${pct(m.basisPct)}</div>
     </div>
+    ${earningsLine(m.earnings, h.phoenix)}
     <div class="stats small muted">Loading the last 8 weekends…</div>
     <label>Hedge ratio: <b class="ratioV">50%</b></label>
     <input type="range" class="ratio" min="25" max="100" step="5" value="50">
@@ -226,6 +227,17 @@ function fundingWords(f) {
   if (f.high <= 0) return `${head} (${usd(-f.high)}–${usd(-f.low)})`;
   if (f.low >= 0) return `${head} (${usd(f.low)}–${usd(f.high)})`;
   return `${head} (earn ${usd(-f.low)} to pay ${usd(f.high)})`;
+}
+
+function earningsLine(e, sym) {
+  if (!e) return "";
+  const d = new Date(e.protectBy);
+  const protect = d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const when = e.time === "amc" ? "after the close" : e.time === "bmo" ? "before the open" : "(time TBA)";
+  const ics = `<a href="/api/reminder.ics?symbol=${encodeURIComponent(sym)}&kind=earnings" download>📅 Remind me before earnings</a>`;
+  return e.soon
+    ? `<div class="card warnbox small"><b>Earnings in ${Math.max(0, e.daysToProtect)} day${e.daysToProtect === 1 ? "" : "s"}</b>: ${esc(e.date)} ${when}. Gaps like this are what Weekend Shield is for — protect before the US close (${protect} your time). ${ics}</div>`
+    : `<p class="small muted">Next earnings: <b>${esc(e.date)}</b> ${when} (protect before the US close: ${protect} your time) · ${ics}</p>`;
 }
 
 function reminderLink(sym) {

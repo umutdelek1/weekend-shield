@@ -115,8 +115,8 @@ describe("receipts, stats, reminder", () => {
     expect(s.gaps).toEqual([]);
     expect(s.stats).toBeNull();
   });
-  it("builds an .ics for allow-listed symbols", () => {
-    const r = handlers(mkDeps()).reminder("nvda");
+  it("builds an .ics for allow-listed symbols", async () => {
+    const r = await handlers(mkDeps()).reminder("nvda");
     expect(r.ics).toContain("BEGIN:VEVENT");
     expect(r.ics).toContain("NVDA");
   });

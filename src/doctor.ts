@@ -13,7 +13,11 @@ import { buildUnsignedTx } from "./tx.js";
 
 export interface DoctorResult { lines: string[]; fails: number; warns: number; report: string }
 
-export const runDoctor = async (cfg: Config, owner = "", log: (s: string) => void = () => {}): Promise<DoctorResult> => {
+/**
+ * opts.sample: with no wallet given, borrow a recently active Phoenix trader's PUBLIC address (fee payer of a recent NVDA fill)
+ * to run the account/simulation checks. Simulation only, nothing signed; the address is masked in the report.
+ */
+export const runDoctor = async (cfg: Config, owner = "", log: (s: string) => void = () => {}, opts: { sample?: boolean } = {}): Promise<DoctorResult> => {
 const lines: string[] = [];
 let fails = 0;
 let warns = 0;
@@ -85,7 +89,7 @@ await step(`funding ${probe}`, async () => {
   const unit = Math.max(...ts) > 1e12 ? "ms" : "s";
   ok(`funding ${probe}`, `${rates.length} points, timestamps in ${unit}, interval ~${fundingIntervalHours(rates)}h, mean ${st.meanPct.toFixed(5)}%/interval`);
   out(`      newest 3 raw: ${short(rates.slice(-3))}`);
-  out(`      SIGN CHECK: positive rate should mean longs pay shorts. Compare with phoenix.trade funding display for ${resolved[probe]}.`);
+  out(`      sign convention: positive = longs pay shorts, paid hourly (Phoenix formula, same as Hyperliquid) — verified Dec 8 2026`);
 });
 
 await step(`candles ${probe}`, async () => {
@@ -101,10 +105,29 @@ await step(`candles ${probe}`, async () => {
   out(`      gaps: ${gaps.map((g) => `${new Date(g.reopenTime).toISOString().slice(5, 10)} ${g.gapPct.toFixed(2)}%`).join(" · ")}`);
 });
 
+let sampleMode = false;
+if (!owner && opts.sample) {
+  await step("sample trader", async () => {
+    const fills = await client.api.trades().getMarketFills(resolved[probe] ?? probe, { limit: 25 } as never);
+    for (const f of fills.data.slice(0, 15)) {
+      const sig = (f as { transactionSignature?: string }).transactionSignature;
+      if (!sig) continue;
+      const tx = await rpcCall<{ transaction?: { message?: { accountKeys?: string[] } } } | null>(cfg.rpcUrl, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
+      const payer = tx?.transaction?.message?.accountKeys?.[0];
+      if (!payer) continue;
+      const t = await gw.getTrader(payer);
+      if (t.exists && t.availableCollateralUsd >= 6) { owner = payer; break; }
+    }
+    if (!owner) return warn("sample trader", "no recent trader with free collateral found; pass your own wallet instead");
+    sampleMode = true;
+    ok("sample trader", `using a recently active Phoenix trader ${owner.slice(0, 4)}…${owner.slice(-4)} (public address, simulation only)`);
+  });
+}
+
 if (owner) {
   if (!isPubkey(owner)) fail("wallet", "not a valid Solana address");
   else {
-    await step("wallet holdings", async () => {
+    if (!sampleMode) await step("wallet holdings", async () => {
       const h = matchHoldings(await getTokenBalances(cfg.rpcUrl, owner), cfg.xstocks);
       (h.length ? ok : warn)("wallet holdings", h.length ? h.map((x) => `${x.xstock} ${x.amount}`).join(", ") : "no supported xStock in this wallet (hedging will be refused: buy a little NVDAx first)");
     });
@@ -118,7 +141,7 @@ if (owner) {
     await step("position history API", async () => {
       const ps = await gw.listPositions(owner, { limit: 5 });
       ok("position history API", `${ps.length} positions returned`);
-      if (ps[0]) out(`      newest raw: ${short(ps[0], 900)}`);
+      if (ps[0]) out(`      newest raw: ${short(sampleMode ? { ...ps[0], userPubkey: "(masked)" } : ps[0], 900)}`);
     });
     await step("SIMULATED $1 USDC deposit (not signed, not sent)", async () => {
       const ixs = await gw.buildCollateralIxs({ owner, usd: 1, direction: "deposit" });

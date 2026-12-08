@@ -8,7 +8,7 @@ import { join, normalize, extname } from "node:path";
 import { address, createSolanaRpc } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
-  assertCoveredByHolding, demoHolding, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
+  assertCoveredByHolding, demoHolding, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
   replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
@@ -89,6 +89,7 @@ export const handlers = (d: Deps) => {
       fundingIntervalHours: fundingIntervalHours(rates),
       weekendCostPer1kUsd: rates.length ? fundingCostRange(1000, funding, undefined, fundingIntervalHours(rates)) : null,
       lastWeekendGap: gap,
+      earnings: earningsInfo(m.nextEarnings ?? null, now),
       caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage },
     };
   };
@@ -248,9 +249,14 @@ export const handlers = (d: Deps) => {
     return { owner, receipt: toReceipt(p) };
   };
 
-  const reminder = (symbol: string) => {
+  const reminder = async (symbol: string, kind = "monday") => {
     const sym = symbol.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    if (kind === "earnings") {
+      const e = (await d.phoenix.getMarket(sym)).nextEarnings;
+      if (!e) throw new ValidationError(`No upcoming earnings date for ${sym}`);
+      return icsEarnings(sym, e, Date.now(), d.cfg.publicBaseUrl ?? "");
+    }
     return icsReminder(sym, Date.now(), d.cfg.publicBaseUrl ?? "");
   };
 
@@ -307,14 +313,15 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
             if (!allowDoctor(ip(req))) return json(res, 429, { error: "Too many checks, wait a minute." });
             const owner = q("owner");
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-            return json(res, 200, await runDoctor(d.cfg, owner));
+            return json(res, 200, await runDoctor(d.cfg, owner, undefined, { sample: !owner && q("sample") === "1" }));
           }
           case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
           case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));
           case "GET /api/reminder.ics": {
-            const r = h.reminder(q("symbol"));
-            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-monday.ics"` });
+            const kind = q("kind") === "earnings" ? "earnings" : "monday";
+            const r = await h.reminder(q("symbol"), kind);
+            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);
           }
           case "POST /api/build-hedge": return json(res, 200, await h.buildHedge(await readBody(req)));

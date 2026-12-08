@@ -213,3 +213,25 @@ describe("plain-language funding", () => {
     expect(fundingWords({ expected: 0.1, low: -0.2, high: 0.4 })).toMatch(/earning \$0.20 to paying \$0.40/);
   });
 });
+
+describe("earnings (Phoenix metadata)", () => {
+  it("finds the next report and its protect/gap window", async () => {
+    const { nextEarnings, earningsWindow, earningsInfo, icsEarnings } = await import("../src/core.js");
+    const now = Date.UTC(2026, 11, 8, 12);
+    const list = [{ date: "2026-11-19", time: "amc" }, { date: "2027-02-24", time: "amc" }, { date: "bad", time: null }];
+    expect(nextEarnings(list, now)).toEqual({ date: "2027-02-24", time: "amc" });
+    // amc Wed Feb 24 (winter): protect by Wed 21:00 UTC, gap at Thu 14:30 UTC
+    const w = earningsWindow({ date: "2027-02-24", time: "amc" });
+    expect(new Date(w.protectBy).toISOString()).toBe("2027-02-24T21:00:00.000Z");
+    expect(new Date(w.gapAt).toISOString()).toBe("2027-02-25T14:30:00.000Z");
+    // bmo Monday: protect by the previous Friday close
+    const b = earningsWindow({ date: "2027-03-01", time: "bmo" });
+    expect(new Date(b.protectBy).toISOString()).toBe("2027-02-26T21:00:00.000Z");
+    // amc Friday: gap prints Monday
+    expect(new Date(earningsWindow({ date: "2027-01-29", time: "amc" }).gapAt).toISOString()).toBe("2027-02-01T14:30:00.000Z");
+    const i = earningsInfo({ date: "2026-12-10", time: "amc" }, now)!;
+    expect(i.soon).toBe(true);
+    expect(i.daysToProtect).toBe(3);
+    expect(icsEarnings("NVDA", { date: "2027-02-24", time: "amc" }, now).ics).toContain("DTSTART:20270224T200000Z");
+  });
+});

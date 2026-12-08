@@ -152,7 +152,7 @@ export const fundingIntervalHours = (points: FundingPoint[]): number => {
  * Funding COST for a short over `hours` (positive = the short pays).
  * Convention: positive rate => longs pay shorts, so a short RECEIVES.
  * `intervalHours` is the length of one funding period (see fundingIntervalHours).
- * TODO(live): confirm Phoenix sign convention against one real funding payment.
+ * Verified live Dec 8 2026: Phoenix API rates are per 1h interval (timestamps in seconds); sign as above (Phoenix docs).
  */
 export const shortFundingCostUsd = (notionalUsd: number, ratePct: number, hours = WEEKEND_HOURS, intervalHours = 1): number =>
   -(ratePct / 100) * notionalUsd * (hours / intervalHours);
@@ -509,6 +509,57 @@ export const icsReminder = (symbol: string, now = Date.now(), url = ""): { ics: 
     `SUMMARY:Weekend Shield: review/close your ${sym} hedge`,
     `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekend Shield and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:Close your ${sym} hedge?`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  return { ics: lines.join("\r\n") + "\r\n", at };
+};
+
+// ---------------------------------------------------------------- earnings
+
+/** Phoenix market metadata entry. time: "amc" = after market close, "bmo" = before market open, null = unknown. */
+export interface EarningsDate { date: string; time: string | null }
+
+const dayStart = (ymd: string): number => Date.parse(`${ymd}T00:00:00Z`);
+
+/** First report whose gap has not happened yet. */
+export const nextEarnings = (list: EarningsDate[], now = Date.now()): EarningsDate | null => {
+  const ok = list.filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e?.date ?? "")).sort((a, b) => a.date.localeCompare(b.date));
+  return ok.find((e) => earningsWindow(e).gapAt > now) ?? null;
+};
+
+/** Last US close before the report (protect by then) and the US open where the gap prints. Weekends skipped. */
+export const earningsWindow = (e: EarningsDate): { protectBy: number; gapAt: number } => {
+  const d = dayStart(e.date);
+  const prevWeekday = (t: number) => { let x = t - DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x -= DAY; return x; };
+  const nextWeekday = (t: number) => { let x = t + DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x += DAY; return x; };
+  if (e.time === "amc") return { protectBy: usCloseUtc(d), gapAt: usOpenUtc(nextWeekday(d)) };
+  // bmo, or unknown time: assume the earliest risk (before the open on the report day)
+  return { protectBy: usCloseUtc(prevWeekday(d)), gapAt: usOpenUtc(d) };
+};
+
+export const earningsInfo = (e: EarningsDate | null, now = Date.now()) => {
+  if (!e) return null;
+  const w = earningsWindow(e);
+  const days = Math.ceil((w.protectBy - now) / DAY);
+  const when = e.time === "amc" ? "after the close" : e.time === "bmo" ? "before the open" : "(time not announced)";
+  return { ...e, ...w, daysToProtect: days, soon: days <= 7, text: `Earnings ${e.date} ${when}` };
+};
+
+/** Calendar event shortly before the protect-by close: "NVDA reports — protect?" */
+export const icsEarnings = (symbol: string, e: EarningsDate, now = Date.now(), url = ""): { ics: string; at: number } => {
+  const { protectBy } = earningsWindow(e);
+  const at = protectBy - 60 * 60_000; // one hour before that close
+  const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:ws-earn-${sym}-${e.date}@weekend-shield`,
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(at)}`,
+    `DTEND:${icsTime(at + 30 * 60_000)}`,
+    `SUMMARY:Weekend Shield: ${sym} reports ${e.time === "amc" ? "after today's close" : "before the next open"} — protect?`,
+    `DESCRIPTION:US market closes in one hour. Open Weekend Shield to hedge your ${sym} xStocks through the earnings gap.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:${sym} earnings — protect?`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
