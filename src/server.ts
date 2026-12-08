@@ -367,7 +367,14 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
       if (!file.startsWith(webDir)) return json(res, 403, { error: "forbidden" });
       const buf = await readFile(file).catch(() => null);
       if (!buf) return json(res, 404, { error: "not found" });
-      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+      // Same security headers as vercel.json. No script-src restriction on purpose: wallet in-app browsers inject providers.
+      res.writeHead(200, {
+        "content-type": MIME[extname(file)] ?? "application/octet-stream",
+        "content-security-policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "x-frame-options": "DENY",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+      });
       res.end(buf);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);

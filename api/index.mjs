@@ -47702,7 +47702,13 @@ var createRequestHandler = (d, opts = {}) => {
       if (!file2.startsWith(webDir)) return json2(res, 403, { error: "forbidden" });
       const buf = await readFile(file2).catch(() => null);
       if (!buf) return json2(res, 404, { error: "not found" });
-      res.writeHead(200, { "content-type": MIME[extname(file2)] ?? "application/octet-stream" });
+      res.writeHead(200, {
+        "content-type": MIME[extname(file2)] ?? "application/octet-stream",
+        "content-security-policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+        "x-frame-options": "DENY",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin"
+      });
       res.end(buf);
     } catch (e4) {
       const msg = e4 instanceof Error ? e4.message : String(e4);
