@@ -1,0 +1,215 @@
+import { describe, expect, it } from "vitest";
+import {
+  demoHolding, fundingCostRange, fundingStats, hedgeNotional, lastWeekendGap, matchHoldings, replayWeekend,
+  sizeHedge, validateHedge, ValidationError, type Bar,
+  isUsDst, recentMondayOpens, usCloseUtc, weekendGaps, gapStats, weekendsCovered, toReceipt, icsReminder,
+} from "../src/core.js";
+import { parseTrader } from "../src/phoenix.js";
+import { loadConfig } from "../src/config.js";
+
+const OWNER = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+const MINT = "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh";
+const caps = { maxNotionalUsd: 2000, maxLeverage: 3, allowedSymbols: ["NVDA", "TSLA"] };
+
+describe("validateHedge (caps)", () => {
+  it("accepts a valid request and normalizes the symbol", () => {
+    expect(validateHedge({ owner: OWNER, symbol: "nvda", notionalUsd: 500, leverage: 2 }, caps)).toEqual({ owner: OWNER, symbol: "NVDA", notionalUsd: 500, leverage: 2 });
+  });
+  it.each([
+    [{ owner: "bad", symbol: "NVDA", notionalUsd: 500, leverage: 2 }, /owner/],
+    [{ owner: OWNER, symbol: "AMZN", notionalUsd: 500, leverage: 2 }, /allow-listed/],
+    [{ owner: OWNER, symbol: "NVDA", notionalUsd: 2500, leverage: 2 }, /cap/],
+    [{ owner: OWNER, symbol: "NVDA", notionalUsd: 5, leverage: 2 }, /at least/],
+    [{ owner: OWNER, symbol: "NVDA", notionalUsd: 500, leverage: 3.5 }, /3x cap/],
+    [{ owner: OWNER, symbol: "NVDA", notionalUsd: 500, leverage: 0.5 }, /at least 1x/],
+    [{ owner: OWNER, symbol: "NVDA", notionalUsd: "abc", leverage: 2 }, /notional/],
+  ])("rejects %j", (req, re) => {
+    expect(() => validateHedge(req, caps)).toThrow(ValidationError);
+    expect(() => validateHedge(req, caps)).toThrow(re);
+  });
+  it("config never allows leverage above 3x", () => {
+    expect(loadConfig({ MAX_LEVERAGE: "10" } as NodeJS.ProcessEnv).maxLeverage).toBe(3);
+  });
+});
+
+describe("hedge sizing", () => {
+  it("clamps ratio and caps notional", () => {
+    expect(hedgeNotional(1000, 0.5, 2000)).toBe(500);
+    expect(hedgeNotional(1000, 0.1, 2000)).toBe(250); // min 25%
+    expect(hedgeNotional(1000, 2, 2000)).toBe(1000); // max 100%
+    expect(hedgeNotional(10_000, 1, 2000)).toBe(2000);
+  });
+  it("computes qty, margin, transferAmount, limit and liq distance", () => {
+    const s = sizeHedge(1000, 2, 200, 100);
+    expect(s.qty).toBe(5);
+    expect(s.marginUsd).toBe(500);
+    expect(s.transferAmount).toBe(500_000_000);
+    expect(s.limitPrice).toBeCloseTo(198);
+    expect(s.liqDistance).toBeCloseTo(0.45);
+    expect(s.estLiqPrice).toBeCloseTo(290);
+    expect(sizeHedge(1000, 3, 200, 100).liqDistance).toBeCloseTo(1 / 3 - 0.05);
+  });
+  it("rounds transferAmount up to whole quote lots", () => {
+    expect(sizeHedge(100, 3, 50, 50).transferAmount).toBe(33_333_334);
+  });
+  it("rejects a missing mark price", () => {
+    expect(() => sizeHedge(100, 1, NaN, 50)).toThrow(ValidationError);
+  });
+});
+
+describe("funding stats", () => {
+  const pts = [0.001, 0.002, -0.001, 0.003, 0.0].map((r, i) => ({ timestamp: i, fundingRatePercentage: String(r) }));
+  it("sum, mean, sign, quantiles", () => {
+    const s = fundingStats(pts);
+    expect(s.count).toBe(5);
+    expect(s.sumPct).toBeCloseTo(0.005);
+    expect(s.meanPct).toBeCloseTo(0.001);
+    expect(s.sign).toBe("positive");
+    expect(s.p10Pct).toBeCloseTo(-0.001);
+    expect(s.p90Pct).toBeCloseTo(0.003);
+  });
+  it("empty and bad values", () => {
+    expect(fundingStats([]).sign).toBe("flat");
+    expect(fundingStats([{ timestamp: 0, fundingRatePercentage: "x" }]).count).toBe(0);
+  });
+  it("positive funding is income for a short (negative cost)", () => {
+    const r = fundingCostRange(1000, fundingStats(pts), 64);
+    expect(r.expected).toBeCloseTo(-(0.001 / 100) * 1000 * 64);
+    expect(r.low).toBeLessThanOrEqual(r.high);
+    expect(r.high).toBeGreaterThan(0); // p10 negative rate => short pays
+  });
+});
+
+describe("weekend gap", () => {
+  // now = Tue 2026-12-08 08:00 UTC; last weekend: Fri Dec 4, Sun Dec 6
+  const now = Date.UTC(2026, 11, 8, 8);
+  const H = 3_600_000;
+  const bars: Bar[] = [];
+  for (let t = Date.UTC(2026, 11, 3); t < now; t += H) bars.push({ time: t, open: 100, close: 100 });
+  const set = (t: number, b: Partial<Bar>) => Object.assign(bars.find((x) => x.time === t)!, b);
+  set(Date.UTC(2026, 11, 4, 20), { close: 100, markClose: 101 });
+  set(Date.UTC(2026, 11, 6, 23), { open: 99, markOpen: 99 }); // Sunday internal pricing: must be ignored
+  set(Date.UTC(2026, 11, 7, 15), { open: 95, markOpen: 96 }); // first bar after Mon 14:30 UTC (US open)
+  it("uses Fri US close and Mon US open, not Sunday internal pricing (mark preferred)", () => {
+    const g = lastWeekendGap(bars, now)!;
+    expect(g.fridayClose).toBe(101);
+    expect(g.reopenOpen).toBe(96);
+    expect(g.gapPct).toBeCloseTo(((96 - 101) / 101) * 100);
+  });
+  it("returns null without data", () => {
+    expect(lastWeekendGap([], now)).toBeNull();
+  });
+  it("replay: full hedge cancels the gap", () => {
+    expect(replayWeekend(1000, 1000, -5)).toEqual({ unhedged: -50, hedged: 0, hedgePnl: 50 });
+    expect(replayWeekend(1000, 500, -5).hedged).toBe(-25);
+  });
+});
+
+describe("holdings matching", () => {
+  const map = [
+    { mint: MINT, xstock: "NVDAx", phoenix: "nvda", name: "NVIDIA" },
+    { mint: "FILL_ME", xstock: "TSLAx", phoenix: "TSLA", name: "Tesla" },
+  ];
+  it("matches configured mints, sums accounts, skips zero and FILL_ME", () => {
+    const h = matchHoldings(
+      [
+        { mint: MINT, uiAmount: 1.5, programId: "t22" },
+        { mint: MINT, uiAmount: 0.5, programId: "t22" },
+        { mint: "FILL_ME", uiAmount: 3, programId: "t" },
+        { mint: OWNER, uiAmount: 9, programId: "t" },
+      ],
+      map
+    );
+    expect(h).toEqual([{ mint: MINT, xstock: "NVDAx", phoenix: "NVDA", name: "NVIDIA", amount: 2, demo: false }]);
+    expect(matchHoldings([{ mint: MINT, uiAmount: 0, programId: "t" }], map)).toEqual([]);
+  });
+  it("demo holding is flagged", () => {
+    expect(demoHolding(map).demo).toBe(true);
+  });
+});
+
+describe("trader snapshot parsing", () => {
+  it("finds isolated shorts and free collateral", () => {
+    const v = parseTrader([
+      { subaccountIndex: 0, collateral: "250000000", margin: { withdrawableQuoteCollateral: "240.5" }, positions: [] },
+      { subaccountIndex: 2, collateral: "100000000", positions: [{ symbol: "NVDA-PERP", basePositionUnits: "-1.5", entryPriceUsd: "180" }], margin: { positions: { "NVDA-PERP": { liquidationPrice: "230" } } } },
+    ]);
+    expect(v.availableCollateralUsd).toBe(240.5);
+    expect(v.positions).toEqual([{ symbol: "NVDA-PERP", subaccountIndex: 2, baseUnits: -1.5, entryPriceUsd: 180, liquidationPriceUsd: 230, unrealizedPnlUsd: null }]);
+  });
+});
+
+describe("product guards and funding interval", () => {
+  it("refuses a hedge with no holding or larger than the holding (no naked shorts)", async () => {
+    const { assertCoveredByHolding } = await import("../src/core.js");
+    expect(() => assertCoveredByHolding(100, 0)).toThrow(/nothing to protect/);
+    expect(() => assertCoveredByHolding(200, 100)).toThrow(/larger than your holding/);
+    expect(() => assertCoveredByHolding(101, 100)).not.toThrow();
+  });
+  it("infers the funding interval from timestamps (ms or s) and scales the cost", async () => {
+    const { fundingIntervalHours, shortFundingCostUsd } = await import("../src/core.js");
+    const H = 3_600_000;
+    const eightH = [0, 1, 2, 3].map((i) => ({ timestamp: 1_765_000_000_000 + i * 8 * H, fundingRatePercentage: "0.01" }));
+    expect(fundingIntervalHours(eightH)).toBe(8);
+    const hourlySec = [0, 1, 2].map((i) => ({ timestamp: 1_765_000_000 + i * 3600, fundingRatePercentage: "0.01" }));
+    expect(fundingIntervalHours(hourlySec)).toBe(1);
+    // 0.01% per 8h on $1000 over 64h = 8 periods -> short earns $0.80
+    expect(shortFundingCostUsd(1000, 0.01, 64, 8)).toBeCloseTo(-0.8);
+  });
+});
+
+describe("multi-weekend stats (DST aware)", () => {
+  it("knows US daylight time", () => {
+    expect(isUsDst(Date.UTC(2026, 6, 1))).toBe(true);
+    expect(isUsDst(Date.UTC(2026, 11, 1))).toBe(false);
+    expect(isUsDst(Date.UTC(2026, 10, 1, 5))).toBe(true); // Sun Nov 1 2026, before 06:00 UTC
+    expect(isUsDst(Date.UTC(2026, 10, 1, 7))).toBe(false);
+  });
+  it("lists Monday opens with the right UTC hour", () => {
+    const now = Date.UTC(2026, 11, 8, 12); // Tue Dec 8
+    const opens = recentMondayOpens(now, 8);
+    expect(new Date(opens[0]!).toISOString()).toBe("2026-12-07T14:30:00.000Z");
+    expect(new Date(opens[6]!).toISOString()).toBe("2026-10-26T13:30:00.000Z"); // still daylight time
+  });
+  it("measures each weekend and counts liquidations from the weekend high", () => {
+    const bars: Bar[] = [];
+    const now = Date.UTC(2026, 11, 8, 12);
+    for (const [k, mon] of recentMondayOpens(now, 3).entries()) {
+      const monDay = mon - (mon % 86_400_000);
+      const fri = usCloseUtc(monDay - 3 * 86_400_000);
+      bars.push({ time: fri - 3_600_000, open: 100, close: 100 });
+      bars.push({ time: fri + 24 * 3_600_000, open: 100, close: 100, high: k === 1 ? 140 : 101 });
+      bars.push({ time: mon, open: [95, 110, 102][k]!, close: 100 });
+    }
+    const gaps = weekendGaps(bars, now, 3);
+    expect(gaps.map((g) => Math.round(g.gapPct))).toEqual([-5, 10, 2]);
+    const s = gapStats(gaps, [1, 2, 3])!;
+    expect(s.maxAbsGapPct).toBeCloseTo(10);
+    expect(s.downWeekends).toBe(1);
+    expect(s.per1k.worstLossAvoided).toBeCloseTo(50);
+    expect(s.liquidations.find((l) => l.leverage === 3)!.weekendsHit).toBe(1); // +40% intraweekend > 28.3%
+    expect(s.liquidations.find((l) => l.leverage === 2)!.weekendsHit).toBe(0);
+  });
+  it("counts weekends covered and builds a receipt", () => {
+    expect(weekendsCovered(Date.parse("2026-12-04T19:00:00Z"), Date.parse("2026-12-07T15:00:00Z"))).toBe(1);
+    expect(weekendsCovered(Date.parse("2026-12-05T19:00:00Z"), Date.parse("2026-12-07T15:00:00Z"))).toBe(0);
+    const r = toReceipt({ positionId: "a", marketSymbol: "NVDA-PERP", side: "short", status: "open", openedAt: "2026-12-04T19:00:00Z", closedAt: null, entrySize: "-1", avgEntryPrice: "200", exitSize: "0", avgExitPrice: null, realizedPnl: "0", fundingPayment: "0", fees: "0.1", netPnl: "-0.1" });
+    expect(r.exit).toBeNull();
+    expect(r.summary).toMatch(/open/);
+  });
+  it("schedules the reminder at the next Monday open + 15m", () => {
+    const { at, ics } = icsReminder("NVDA", Date.UTC(2026, 11, 11, 18)); // Fri Dec 11
+    expect(new Date(at).toISOString()).toBe("2026-12-14T14:45:00.000Z");
+    expect(ics).toContain("DTSTART:20261214T144500Z");
+    expect(ics.split("\r\n").length).toBeGreaterThan(10);
+  });
+});
+
+describe("plain-language funding", () => {
+  it("collapses equal ranges and names the direction", async () => {
+    const { fundingWords } = await import("../src/core.js");
+    expect(fundingWords({ expected: -0.36, low: -0.36, high: -0.36 })).toBe("you earn about $0.36");
+    expect(fundingWords({ expected: -0.3, low: -0.5, high: -0.2 })).toBe("you earn about $0.30 (between $0.20 and $0.50)");
+    expect(fundingWords({ expected: 0.1, low: -0.2, high: 0.4 })).toMatch(/earning \$0.20 to paying \$0.40/);
+  });
+});

@@ -1,0 +1,337 @@
+/**
+ * Weekend Shield HTTP server: static web/ + JSON API. The server never holds keys and never signs:
+ * it returns UNSIGNED transactions that the user signs in Solflare, and optionally relays signed ones.
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import { join, normalize, extname } from "node:path";
+import { address, createSolanaRpc } from "@solana/kit";
+import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
+import {
+  assertCoveredByHolding, demoHolding, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
+  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
+} from "./core.js";
+import { createGateway, type PhoenixGateway } from "./phoenix.js";
+import { getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
+import { buildUnsignedTx, type Rpc } from "./tx.js";
+
+export interface Deps {
+  cfg: Config;
+  phoenix: PhoenixGateway;
+  rpc: Rpc;
+  getBalances: typeof getTokenBalances;
+  price: typeof jupiterPrice;
+  send: typeof sendRawTx;
+}
+
+const json = (res: ServerResponse, code: number, body: unknown) => {
+  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+};
+
+const readBody = async (req: IncomingMessage): Promise<unknown> => {
+  let s = "";
+  for await (const c of req) {
+    s += c;
+    if (s.length > 64_000) throw new ValidationError("body too large");
+  }
+  try {
+    return s ? JSON.parse(s) : {};
+  } catch {
+    throw new ValidationError("invalid JSON");
+  }
+};
+
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+
+export const handlers = (d: Deps) => {
+  const allowed = (s: string) => d.cfg.allowedSymbols.includes(s.toUpperCase());
+  const xstockFor = (phoenixSym: string) => d.cfg.xstocks.find((x) => x.phoenix.toUpperCase() === phoenixSym.toUpperCase());
+
+  const holdings = async (owner: string) => {
+    if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+    let list = matchHoldings(await d.getBalances(d.cfg.rpcUrl, owner), d.cfg.xstocks).filter((h) => allowed(h.phoenix));
+    if (list.length === 0 && d.cfg.demoMode) list = [demoHolding(d.cfg.xstocks)];
+    return { owner, holdings: list };
+  };
+
+  const market = async (symbol: string) => {
+    const sym = symbol.toUpperCase();
+    if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    const now = Date.now();
+    const [m, rates, bars] = await Promise.all([
+      d.phoenix.getMarket(sym),
+      d.phoenix.getFundingRates(sym, 30).catch(() => []),
+      d.phoenix.getCandles(sym, "1h", now - 10 * 86_400_000, now).catch(() => []),
+    ]);
+    const x = xstockFor(sym);
+    const xPrice = x && x.mint !== "FILL_ME" ? await d.price(x.mint, d.cfg.jupApiKey) : null;
+    const funding = fundingStats(rates);
+    const gap = lastWeekendGap(bars, now);
+    return {
+      symbol: sym,
+      exchangeSymbol: m.symbol,
+      status: m.status,
+      markPrice: m.markPrice,
+      xstock: x?.xstock ?? null,
+      xstockPrice: xPrice,
+      basisPct: xPrice && m.markPrice > 0 ? ((m.markPrice - xPrice) / xPrice) * 100 : null,
+      funding30d: funding,
+      fundingIntervalHours: fundingIntervalHours(rates),
+      weekendCostPer1kUsd: rates.length ? fundingCostRange(1000, funding, undefined, fundingIntervalHours(rates)) : null,
+      lastWeekendGap: gap,
+      caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage },
+    };
+  };
+
+  const buildHedge = async (body: unknown) => {
+    const h = validateHedge(body, d.cfg);
+    const m = await d.phoenix.getMarket(h.symbol);
+    // TODO(live): exact status strings unknown; block only obviously closed states.
+    if (/clos|halt|pause|settl|delist/i.test(m.status ?? "")) throw new ValidationError(`market ${m.symbol} is not active (${m.status})`);
+    // Only real holdings count here (never the DEMO card): no naked shorts.
+    const balances = await d.getBalances(d.cfg.rpcUrl, h.owner);
+    const owned = matchHoldings(balances, d.cfg.xstocks).find((x) => x.phoenix === h.symbol);
+    const xs = xstockFor(h.symbol);
+    const unitPrice = (xs && xs.mint !== "FILL_ME" ? await d.price(xs.mint, d.cfg.jupApiKey) : null) ?? m.markPrice;
+    assertCoveredByHolding(h.notionalUsd, (owned?.amount ?? 0) * unitPrice);
+    const trader = await d.phoenix.getTrader(h.owner);
+    // Hedges already open on this market count against the same shares: no stacking into a naked short.
+    const alreadyShortUsd = trader.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).reduce((s, p) => s + Math.abs(p.baseUnits) * m.markPrice, 0);
+    if (alreadyShortUsd > 0 && h.notionalUsd + alreadyShortUsd > (owned?.amount ?? 0) * unitPrice * 1.02) {
+      throw new ValidationError(`You already hedge ${fmtUsd(alreadyShortUsd)} of ${m.symbol}; adding ${fmtUsd(h.notionalUsd)} would exceed the shares you hold. Close or keep the existing hedge.`);
+    }
+    const sizing = sizeHedge(h.notionalUsd, h.leverage, m.markPrice, d.cfg.slippageBps);
+    const deposit = depositForHedge(sizing.marginUsd, trader.availableCollateralUsd);
+    const withDeposit = (body as { withDeposit?: unknown })?.withDeposit === true;
+    if (deposit > 0) {
+      if (!trader.exists) throw new ValidationError("No Phoenix account for this wallet yet. Open phoenix.trade once to create it, then come back.");
+      const usdc = walletUsdc(balances);
+      if (usdc < deposit) {
+        throw new ValidationError(
+          `This hedge needs ${fmtUsd(sizing.marginUsd)} margin; your Phoenix account has ${fmtUsd(trader.availableCollateralUsd)} free and your wallet ${fmtUsd(usdc)} USDC. Lower the size or raise leverage.`
+        );
+      }
+      if (!withDeposit) {
+        throw new ValidationError(`This hedge needs ${fmtUsd(deposit)} more USDC in your Phoenix account. It can be moved from your wallet in the same approval.`, { needDepositUsd: deposit, walletUsdc: usdc });
+      }
+    }
+    const rates = await d.phoenix.getFundingRates(h.symbol, 30).catch(() => []);
+    const fr = rates.length ? fundingCostRange(h.notionalUsd, fundingStats(rates), undefined, fundingIntervalHours(rates)) : null;
+    const { ixs, estLiqPrice } = await d.phoenix.buildHedgeIxs({ owner: h.owner, market: m, qty: sizing.qty, limitPrice: sizing.limitPrice, transferAmount: sizing.transferAmount });
+    const pre = deposit > 0 ? await d.phoenix.buildCollateralIxs({ owner: h.owner, usd: deposit, direction: "deposit" }) : [];
+    let built: { tx: string; size: number };
+    try {
+      built = await buildUnsignedTx(d.rpc, [...pre, ...ixs], address(h.owner));
+    } catch (e) {
+      // Deposit + order may not fit one transaction: ask the UI to deposit first (two approvals).
+      if (pre.length && e instanceof Error && /bytes/.test(e.message)) {
+        throw new ValidationError(`Moving ${fmtUsd(deposit)} USDC and opening the hedge don't fit one transaction: approve the deposit first, then the hedge.`, { needDepositUsd: deposit, separate: true });
+      }
+      throw e;
+    }
+    if (estLiqPrice) sizing.estLiqPrice = estLiqPrice;
+    const summary = (deposit > 0 ? `First moves ${fmtUsd(deposit)} USDC from your wallet into your Phoenix account (same approval).\n` : "") + hedgeSummary(m.symbol, sizing, h.leverage, fr);
+    return { tx: built.tx, txBytes: built.size, sizing, fundingCost: fr, depositUsd: deposit, summary };
+  };
+
+  const positions = async (owner: string) => {
+    if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner).catch(() => [])]);
+    const held = matchHoldings(balances, d.cfg.xstocks);
+    const hedges = await Promise.all(
+      t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
+        const sym = d.cfg.allowedSymbols.find((s) => p.symbol.toUpperCase().startsWith(s));
+        const mark = sym ? await d.phoenix.getMarket(sym).then((m) => m.markPrice).catch(() => null) : null;
+        const h = held.find((x) => x.phoenix === sym);
+        const shortUnits = Math.abs(p.baseUnits);
+        return {
+          ...p,
+          baseSymbol: sym ?? null,
+          markPrice: mark,
+          /** % rise from here that reaches the liquidation price */
+          liqDistancePct: mark && p.liquidationPriceUsd ? ((p.liquidationPriceUsd - mark) / mark) * 100 : null,
+          /** hedge size as % of the shares still held (xStock 1:1 with the share) */
+          coveragePct: h && h.amount > 0 ? (shortUnits / h.amount) * 100 : null,
+          heldUnits: h?.amount ?? 0,
+        };
+      })
+    );
+    return { ...t, walletUsdc: walletUsdc(balances), hedges };
+  };
+
+  const buildCollateral = async (body: unknown) => {
+    const owner = (body as { owner?: unknown })?.owner;
+    if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner)]);
+    if (!t.exists) throw new ValidationError("No Phoenix account for this wallet yet. Open phoenix.trade once to create it, then come back.");
+    const v = validateCollateralMove(body, walletUsdc(balances), t.availableCollateralUsd, Math.max(d.cfg.maxNotionalUsd, 100));
+    const ixs = await d.phoenix.buildCollateralIxs(v);
+    const { tx, size } = await buildUnsignedTx(d.rpc, ixs, address(v.owner));
+    return {
+      tx,
+      txBytes: size,
+      summary: v.direction === "deposit"
+        ? `Move ${fmtUsd(v.usd)} USDC from your wallet into your Phoenix account (used as hedge margin).`
+        : `Move ${fmtUsd(v.usd)} USDC from your Phoenix account back to your wallet.`,
+    };
+  };
+
+  const buildUnwind = async (body: unknown) => {
+    const b = (body ?? {}) as { owner?: unknown; symbol?: unknown };
+    if (!isPubkey(b.owner)) throw new ValidationError("owner must be a Solana address");
+    const sym = String(b.symbol ?? "").toUpperCase();
+    if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    const m = await d.phoenix.getMarket(sym);
+    const t = await d.phoenix.getTrader(b.owner);
+    const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).sort((a, b2) => b2.subaccountIndex - a.subaccountIndex)[0];
+    if (!pos) throw new ValidationError(`No open ${m.symbol} short found`);
+    const limitPrice = m.markPrice * (1 + d.cfg.slippageBps / 10_000);
+    const ixs = await d.phoenix.buildUnwindIxs({ owner: b.owner, market: m, position: pos, limitPrice });
+    const { tx, size } = await buildUnsignedTx(d.rpc, ixs, address(b.owner));
+    return {
+      tx,
+      txBytes: size,
+      summary: `Close (reduce-only buy) your ${Math.abs(pos.baseUnits)} ${m.symbol} short at a price no worse than ${fmtUsd(limitPrice)}, then move its margin back to your Phoenix account (withdraw to wallet in the Phoenix app).`,
+    };
+  };
+
+  const replay = async (symbol: string, holdingValueUsd: number, ratio: number) => {
+    const now = Date.now();
+    const bars = await d.phoenix.getCandles(symbol.toUpperCase(), "1h", now - 10 * 86_400_000, now);
+    const gap = lastWeekendGap(bars, now);
+    if (!gap) return { gap: null };
+    return { gap, ...replayWeekend(holdingValueUsd, holdingValueUsd * ratio, gap.gapPct) };
+  };
+
+  // Last N weekends: how big the gaps were and whether a 1x/2x/3x short would have survived them.
+  const statsCache = new Map<string, { at: number; body: unknown }>();
+  const weekendStats = async (symbol: string, weeks: number) => {
+    const sym = symbol.toUpperCase();
+    if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    const n = Math.min(12, Math.max(2, Math.floor(weeks) || 8));
+    const key = `${sym}:${n}`;
+    const hit = statsCache.get(key);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.body;
+    const now = Date.now();
+    const bars = await d.phoenix.getCandles(sym, "1h", now - (n * 7 + 4) * 86_400_000, now);
+    const gaps = weekendGaps(bars, now, n);
+    const body = { symbol: sym, gaps, stats: gapStats(gaps, [1, 2, d.cfg.maxLeverage].filter((v, i, a) => a.indexOf(v) === i)) };
+    statsCache.set(key, { at: now, body });
+    return body;
+  };
+
+  const isHedgeRecord = (p: { marketSymbol: string; side: string }) =>
+    p.side === "short" && d.cfg.allowedSymbols.some((s) => p.marketSymbol.toUpperCase().startsWith(s));
+
+  // Protection receipts: Phoenix's own position history (realized PnL, funding, fees), nothing stored by us.
+  const receipts = async (owner: string) => {
+    if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+    const list = await d.phoenix.listPositions(owner, { limit: 50 }).catch(() => []);
+    return { owner, receipts: list.filter(isHedgeRecord).map((p) => toReceipt(p)) };
+  };
+
+  const receipt = async (owner: string, id: string) => {
+    if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+    if (!/^[A-Za-z0-9:_-]{1,128}$/.test(id)) throw new ValidationError("bad position id");
+    const p = await d.phoenix.getPosition(owner, id);
+    if (!isHedgeRecord(p)) throw new ValidationError("not a Weekend Shield hedge (short on an allow-listed market)");
+    return { owner, receipt: toReceipt(p) };
+  };
+
+  const reminder = (symbol: string) => {
+    const sym = symbol.toUpperCase();
+    if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
+    return icsReminder(sym, Date.now(), d.cfg.publicBaseUrl ?? "");
+  };
+
+  const send = async (body: unknown) => {
+    const s = (body as { signedTx?: unknown })?.signedTx;
+    if (typeof s !== "string" || s.length < 100 || s.length > 4000) throw new ValidationError("signedTx must be base64");
+    const signature = await d.send(d.cfg.rpcUrl, s);
+    return { signature, explorer: `https://solscan.io/tx/${signature}` };
+  };
+
+  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send, weekendStats, receipts, receipt, reminder };
+};
+
+/** Tiny per-IP limiter for transaction-building routes (no keys at risk, but keeps RPC/API quotas sane). */
+const limiter = (perMinute: number) => {
+  const hits = new Map<string, number[]>();
+  return (ip: string): boolean => {
+    const now = Date.now();
+    const arr = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
+    arr.push(now);
+    hits.set(ip, arr);
+    if (hits.size > 10_000) hits.clear();
+    return arr.length <= perMinute;
+  };
+};
+
+export const makeServer = (d: Deps) => {
+  const h = handlers(d);
+  const allow = limiter(30);
+  const webDir = join(ROOT, "web");
+  return createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://x");
+    const q = (k: string) => url.searchParams.get(k) ?? "";
+    try {
+      if (url.pathname.startsWith("/api/")) {
+        const route = `${req.method} ${url.pathname}`;
+        if (req.method === "POST" && !allow(req.socket.remoteAddress ?? "?")) return json(res, 429, { error: "Too many requests, wait a minute." });
+        switch (route) {
+          case "GET /api/config":
+            return json(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode });
+          case "GET /api/holdings": return json(res, 200, await h.holdings(q("owner")));
+          case "GET /api/market": return json(res, 200, await h.market(q("symbol")));
+          case "GET /api/positions": return json(res, 200, await h.positions(q("owner")));
+          case "GET /api/replay": return json(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1000, Number(q("ratio")) || 1));
+          case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
+          case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
+          case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));
+          case "GET /api/reminder.ics": {
+            const r = h.reminder(q("symbol"));
+            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-monday.ics"` });
+            return res.end(r.ics);
+          }
+          case "POST /api/build-hedge": return json(res, 200, await h.buildHedge(await readBody(req)));
+          case "POST /api/build-collateral": return json(res, 200, await h.buildCollateral(await readBody(req)));
+          case "POST /api/build-unwind": return json(res, 200, await h.buildUnwind(await readBody(req)));
+          case "POST /api/send": return json(res, 200, await h.send(await readBody(req)));
+          default: return json(res, 404, { error: "not found" });
+        }
+      }
+      const rel = normalize(url.pathname === "/" ? "/index.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
+      const file = join(webDir, rel);
+      if (!file.startsWith(webDir)) return json(res, 403, { error: "forbidden" });
+      const buf = await readFile(file).catch(() => null);
+      if (!buf) return json(res, 404, { error: "not found" });
+      res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+      res.end(buf);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      json(res, e instanceof ValidationError ? 400 : 502, { error: msg, ...(e instanceof ValidationError && e.data ? { data: e.data } : {}) });
+    }
+  });
+};
+
+const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop()!);
+if (isMain) {
+  loadDotEnv();
+  const cfg = loadConfig();
+  const deps: Deps = {
+    cfg,
+    phoenix: createGateway(cfg.phoenixApiUrl, cfg.rpcUrl, cfg.traderPdaIndex),
+    rpc: createSolanaRpc(cfg.rpcUrl),
+    getBalances: getTokenBalances,
+    price: jupiterPrice,
+    send: sendRawTx,
+  };
+  makeServer(deps).listen(cfg.port, () => {
+    console.log(`Weekend Shield on http://localhost:${cfg.port}`);
+    if (cfg.publicBaseUrl) {
+      const u = encodeURIComponent(cfg.publicBaseUrl);
+      console.log(`Solflare link: https://solflare.com/ul/v1/browse/${u}?ref=${u}`);
+    }
+  });
+}

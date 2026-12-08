@@ -1,0 +1,11 @@
+{
+  "_note": "Mints verified Dec 8 2026 against Solflare's verified token pages (all xStocks mints start with 'Xs'). phoenix symbol is resolved against Phoenix getMarkets (tries SYM, SYM-PERP, SYMPERP, SYM-USD, SYMX).",
+  "tokens": [
+    {"mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", "xstock": "NVDAx", "phoenix": "NVDA", "name": "NVIDIA"},
+    {"mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB", "xstock": "TSLAx", "phoenix": "TSLA", "name": "Tesla"},
+    {"mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp", "xstock": "AAPLx", "phoenix": "AAPL", "name": "Apple"},
+    {"mint": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W", "xstock": "SPYx", "phoenix": "SPY", "name": "S&P 500 ETF"},
+    {"mint": "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ", "xstock": "QQQx", "phoenix": "QQQ", "name": "Nasdaq-100 ETF"},
+    {"mint": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN", "xstock": "GOOGLx", "phoenix": "GOOGL", "name": "Alphabet"}
+  ]
+}

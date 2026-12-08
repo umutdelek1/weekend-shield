@@ -1,0 +1,51 @@
+# Submission copy (paste into the form)
+
+Fill the three `<…>` placeholders: GitHub URL, video URL, receipt URL. Delete any line you can't back with your own live run.
+
+**Project name:** Weekend Shield
+
+**One-liner (≤ 140 chars):**
+One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix perp short, signed in Solflare, with a receipt.
+
+**Track / tags:** Perps · Phoenix · Solflare · RWA / tokenized equities
+
+**Links**
+- Code: <GITHUB_URL>
+- Demo video: <VIDEO_URL>
+- Live protection receipt: <RECEIPT_URL> *(only if you ran a live hedge)*
+
+---
+
+### What problem does it solve? (who, and why now)
+Tens of thousands of Solana wallets hold tokenized US stocks (xStocks such as NVDAx, TSLAx, SPYx). The tokens trade 24/7, but the shares behind them don't: the US market is closed from Friday 16:00 to Monday 09:30 ET, and earnings land after the close, so the real price move arrives in one jump at the reopen. A holder who wants to reduce that risk can only sell the token (spread, taxable, loses the position) or build a perp hedge by hand: sizing, margin, funding, liquidation math, and remembering to close it on Monday. Almost nobody does that, so they simply carry the gap.
+
+### What did you build?
+A mobile page that runs inside Solflare's in-app browser:
+1. Reads the xStocks in your wallet and matches each one to its Phoenix equity perp.
+2. Shows the risk and the cost in plain language: the last 8 weekend gaps (Friday close → Monday open, daylight-time aware), how often a 1x/2x/3x short would have been liquidated (using the highest mark *during* the weekend), and what funding a short earns or pays per $1k over one weekend.
+3. "Reduce weekend risk": choose 25–100% of your position and 1–3x leverage, read a one-paragraph summary (size, margin, liquidation distance, funding, worst fill), sign once. It's an isolated-margin short with no stop-loss, by design: a stop would remove the hedge exactly when the gap happens.
+   Not enough margin on Phoenix? "Add $N USDC and hedge" moves it from your wallet in the same approval.
+4. One tap adds a Monday-open reminder to your phone's calendar (.ics, no account, no bot).
+5. "Close hedge" is one atomic transaction: a reduce-only buy plus a margin sweep, all or nothing.
+6. Every closed hedge gets a shareable **protection receipt** built only from Phoenix's public position history: without hedge vs with hedge, realized P&L, funding, fees and weekends covered. We store nothing.
+
+### Why Solana / partner integration
+- **Phoenix (Rise SDK 0.13):** markets, orderbook, funding history, candles, trader state and position history; USDC deposit/withdraw (`buildDepositIxs`/`buildWithdrawIxs`); isolated market order with `transferAmount` and a price limit; reduce-only close plus child→parent collateral transfer. Phoenix's equity perps keep trading while US markets are closed, which is exactly what makes a weekend hedge possible.
+- **Solflare:** the page is opened through Solflare's universal browse link and every transaction is signed in the wallet. The server builds unsigned v0 transactions (`@solana/kit`) and never holds a key.
+- **xStocks (Token-2022):** holdings are read directly from the wallet; Jupiter Price API supplies the xStock price and the perp/xStock basis.
+
+### Safety and product guards
+No naked shorts: the server re-reads your balance and refuses a hedge larger than the stock you hold, counting hedges already open. Open hedges show coverage of your shares and distance to liquidation, with warnings. Leverage is capped at 3x, notional is capped per hedge, symbols are allow-listed, the slippage limit is fill-or-kill, the close is all-or-nothing, and no third-party scripts are loaded at signing time. The page shows plain risk disclosures: protection is partial (basis, funding, liquidation).
+
+### Execution and quality
+TypeScript, about 1.9k lines including the front-end. 44 unit tests cover sizing, DST-aware gap math, liquidation counting, funding interval inference, receipts and server guards. `npm run doctor -- <wallet>` checks every live assumption against mainnet and **simulates a hedge transaction on-chain without signing it**.
+
+### Traction / validation *(write only what is true for you)*
+- <e.g. "Opened and closed a live NVDA hedge on mainnet on Dec 8 — receipt linked above.">
+- <e.g. "Showed it to N xStock holders; M said they'd use it before earnings.">
+
+### What's next
+An earnings calendar ("NVDA reports Wednesday — protect?"), opt-in auto-unwind at Monday open through a narrowly scoped revocable delegate, Wallet Standard support, more symbols as Phoenix lists them. Revenue: a builder/referral fee on hedge volume where the venue supports it.
+
+### Honest limits
+Protection is partial (the xStock and the perp can diverge). It needs a Phoenix trader account (created once) and USDC. Unwind is manual (one tap, with a reminder). Region restrictions of Phoenix and xStocks apply. Not investment advice.

@@ -1,0 +1,28 @@
+{
+  "name": "weekend-shield",
+  "version": "0.1.0",
+  "description": "Weekend and earnings gap protection for Solana tokenized-stock (xStocks) holders, via user-signed Phoenix Perpetuals shorts, inside Solflare",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "doctor": "tsx src/doctor.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@ellipsis-labs/rise": "0.13.0",
+    "@solana/kit": "^8.6.0",
+    "@solana/web3.js": "^1.98.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  }
+}

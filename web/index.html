@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Weekend Shield</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Weekend Shield</h1>
+    <p class="sub">Partial protection for your tokenized stocks (xStocks) against weekend and earnings gaps, using a small short on Phoenix Perpetuals. You sign everything.</p>
+  </header>
+
+  <section class="card small"><strong id="clock"></strong></section>
+
+  <section class="card warnbox small">
+    <strong>Read first.</strong> Not available where Phoenix Perpetuals or xStocks are restricted (see their terms). Not investment advice.
+    Protection is partial: the perp and the xStock can diverge (basis), funding can cost you, and fast moves can fill at worse prices or liquidate the short.
+    Hedge margin is USDC in your Phoenix account; you can move it from your wallet here.
+    <label class="attest"><input type="checkbox" id="attest"> I am allowed to use Phoenix and xStocks where I live, and I understand the risks.</label>
+  </section>
+
+  <section class="card">
+    <button id="connect">Connect wallet</button>
+    <p id="who" class="muted small"></p>
+  </section>
+
+  <section id="holdings"></section>
+
+  <section class="card">
+    <h2>Your Phoenix account &amp; hedges</h2>
+    <div id="positions" class="muted small">Connect to see your hedges.</div>
+  </section>
+
+  <section class="card">
+    <h2>Protection receipts</h2>
+    <div id="receipts" class="muted small">Connect to see closed hedges.</div>
+  </section>
+
+  <pre id="log" class="small"></pre>
+  <p class="muted small">Read-only analytics come from Phoenix and Jupiter APIs. Trades, margin and unwinds are on-chain transactions that only your wallet signs. Open source MVP, built Dec 1–8 2026.</p>
+</main>
+<script src="/vendor/web3.iife.min.js"></script>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

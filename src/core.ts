@@ -1,0 +1,515 @@
+/**
+ * Pure logic (no network): validation/caps, hedge sizing, funding and weekend-gap
+ * statistics, holdings matching, last-weekend replay. Everything here is unit-tested.
+ */
+import type { XStockEntry } from "./config.js";
+
+export const MIN_RATIO = 0.25;
+export const MAX_RATIO = 1;
+/** Assumed maintenance-margin fraction for the liquidation-distance estimate. TODO(live): read per-market value. */
+export const ASSUMED_MMR = 0.05;
+/** Hours from Friday US close (21:00 UTC) to Monday US open (14:30 UTC), used for the funding-cost estimate. */
+export const WEEKEND_HOURS = 65.5;
+
+export class ValidationError extends Error {
+  constructor(message: string, readonly data?: Record<string, unknown>) {
+    super(message);
+  }
+}
+
+export interface Caps {
+  maxNotionalUsd: number;
+  maxLeverage: number;
+  allowedSymbols: string[];
+}
+
+export interface HedgeInput {
+  owner: string;
+  symbol: string;
+  notionalUsd: number;
+  leverage: number;
+}
+
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const isPubkey = (s: unknown): s is string => typeof s === "string" && BASE58.test(s);
+
+/** Validates and normalizes a hedge request; throws ValidationError with a user-readable message. */
+export const validateHedge = (raw: unknown, caps: Caps): HedgeInput => {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (!isPubkey(r.owner)) throw new ValidationError("owner must be a Solana address");
+  const symbol = String(r.symbol ?? "").toUpperCase();
+  if (!caps.allowedSymbols.includes(symbol)) throw new ValidationError(`symbol ${symbol || "(empty)"} is not allow-listed`);
+  const notionalUsd = Number(r.notionalUsd);
+  if (!Number.isFinite(notionalUsd) || notionalUsd < 10) throw new ValidationError("notionalUsd must be at least $10");
+  if (notionalUsd > caps.maxNotionalUsd) throw new ValidationError(`notionalUsd exceeds the $${caps.maxNotionalUsd} cap`);
+  const leverage = Number(r.leverage);
+  if (!Number.isFinite(leverage) || leverage < 1) throw new ValidationError("leverage must be at least 1x");
+  if (leverage > caps.maxLeverage) throw new ValidationError(`leverage exceeds the ${caps.maxLeverage}x cap`);
+  return { owner: r.owner, symbol, notionalUsd, leverage };
+};
+
+export interface HedgeSizing {
+  notionalUsd: number;
+  qty: number;
+  marginUsd: number;
+  /** quote lots (1e6 per USD), integer, as the isolated-order transferAmount */
+  transferAmount: number;
+  /** worst acceptable fill price for the short (sell) */
+  limitPrice: number;
+  /** price rise (fraction) that would approximately liquidate the short */
+  liqDistance: number;
+  estLiqPrice: number;
+}
+
+export const QUOTE_LOTS_PER_USD = 1_000_000;
+
+/**
+ * The product hedges stock the user already owns; it must never become a naked short.
+ * Allows 2% slack for price movement between the page load and the request.
+ */
+export const assertCoveredByHolding = (notionalUsd: number, holdingValueUsd: number): void => {
+  if (!(holdingValueUsd > 0)) throw new ValidationError("This wallet holds none of this xStock, so there is nothing to protect.");
+  if (notionalUsd > holdingValueUsd * 1.02) {
+    throw new ValidationError(`The hedge (${fmtUsd(notionalUsd)}) is larger than your holding (${fmtUsd(holdingValueUsd)}). Weekend Shield only protects stock you own.`);
+  }
+};
+
+/** Holding value * ratio, clamped to the notional cap. */
+export const hedgeNotional = (holdingValueUsd: number, ratio: number, maxNotionalUsd: number): number => {
+  const r = Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
+  return Math.min(maxNotionalUsd, Math.max(0, holdingValueUsd * r));
+};
+
+export const sizeHedge = (notionalUsd: number, leverage: number, markPrice: number, slippageBps: number): HedgeSizing => {
+  if (!(markPrice > 0)) throw new ValidationError("no valid mark price");
+  const marginUsd = notionalUsd / leverage;
+  const liqDistance = Math.max(0, 1 / leverage - ASSUMED_MMR);
+  return {
+    notionalUsd,
+    qty: notionalUsd / markPrice,
+    marginUsd,
+    transferAmount: Math.ceil(marginUsd * QUOTE_LOTS_PER_USD),
+    limitPrice: markPrice * (1 - slippageBps / 10_000),
+    liqDistance,
+    estLiqPrice: markPrice * (1 + liqDistance),
+  };
+};
+
+// ---------------------------------------------------------------- funding
+
+export interface FundingPoint {
+  timestamp: number;
+  /** percent per funding interval, e.g. "0.0012" */
+  fundingRatePercentage: string | number;
+}
+
+export interface FundingStats {
+  count: number;
+  sumPct: number;
+  meanPct: number;
+  p10Pct: number;
+  p90Pct: number;
+  sign: "positive" | "negative" | "flat";
+}
+
+const quantile = (sorted: number[], q: number): number => {
+  if (sorted.length === 0) return 0;
+  const i = Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))));
+  return sorted[i]!;
+};
+
+export const fundingStats = (points: FundingPoint[]): FundingStats => {
+  const xs = points.map((p) => Number(p.fundingRatePercentage)).filter(Number.isFinite);
+  const sum = xs.reduce((a, b) => a + b, 0);
+  const mean = xs.length ? sum / xs.length : 0;
+  const sorted = [...xs].sort((a, b) => a - b);
+  return {
+    count: xs.length,
+    sumPct: sum,
+    meanPct: mean,
+    p10Pct: quantile(sorted, 0.1),
+    p90Pct: quantile(sorted, 0.9),
+    sign: Math.abs(mean) < 1e-9 ? "flat" : mean > 0 ? "positive" : "negative",
+  };
+};
+
+/**
+ * Median spacing between funding points in hours (Phoenix's interval is not hard-coded:
+ * an 8h series would otherwise overstate the cost 8x). Falls back to 1h.
+ */
+export const fundingIntervalHours = (points: FundingPoint[]): number => {
+  const ts = points.map((p) => Number(p.timestamp)).filter(Number.isFinite).sort((a, b) => a - b);
+  if (ts.length < 2) return 1;
+  // Accept seconds or milliseconds timestamps.
+  const scale = ts[ts.length - 1]! < 1e12 ? 1000 : 1;
+  const gaps = ts.slice(1).map((t, i) => ((t - ts[i]!) * scale) / HOUR).filter((g) => g > 0).sort((a, b) => a - b);
+  if (!gaps.length) return 1;
+  const med = gaps[Math.floor(gaps.length / 2)]!;
+  return med > 0 && med <= 24 ? med : 1;
+};
+
+/**
+ * Funding COST for a short over `hours` (positive = the short pays).
+ * Convention: positive rate => longs pay shorts, so a short RECEIVES.
+ * `intervalHours` is the length of one funding period (see fundingIntervalHours).
+ * TODO(live): confirm Phoenix sign convention against one real funding payment.
+ */
+export const shortFundingCostUsd = (notionalUsd: number, ratePct: number, hours = WEEKEND_HOURS, intervalHours = 1): number =>
+  -(ratePct / 100) * notionalUsd * (hours / intervalHours);
+
+export const fundingCostRange = (notionalUsd: number, s: FundingStats, hours = WEEKEND_HOURS, intervalHours = 1) => {
+  const a = shortFundingCostUsd(notionalUsd, s.p10Pct, hours, intervalHours);
+  const b = shortFundingCostUsd(notionalUsd, s.p90Pct, hours, intervalHours);
+  return { expected: shortFundingCostUsd(notionalUsd, s.meanPct, hours, intervalHours), low: Math.min(a, b), high: Math.max(a, b) };
+};
+
+/** "you earn about $0.36 (between $0.20 and $0.50)" — positive cost = the short pays. */
+export const fundingWords = (f: { expected: number; low: number; high: number }): string => {
+  const verb = (x: number) => (x <= 0 ? "earn" : "pay");
+  const head = `you ${verb(f.expected)} about ${fmtUsd(Math.abs(f.expected))}`;
+  if (Math.abs(f.high - f.low) < 0.01) return head;
+  if (f.low <= 0 && f.high <= 0) return `${head} (between ${fmtUsd(-f.high)} and ${fmtUsd(-f.low)})`;
+  if (f.low >= 0 && f.high >= 0) return `${head} (between ${fmtUsd(f.low)} and ${fmtUsd(f.high)})`;
+  return `${head} (anywhere from earning ${fmtUsd(-f.low)} to paying ${fmtUsd(f.high)})`;
+};
+
+// ---------------------------------------------------------------- weekend gap
+
+export interface Bar {
+  time: number; // ms, bar start
+  open: number;
+  close: number;
+  high?: number;
+  markOpen?: number;
+  markClose?: number;
+  markHigh?: number;
+}
+
+export interface WeekendGap {
+  fridayCloseTime: number;
+  fridayClose: number;
+  reopenTime: number;
+  reopenOpen: number;
+  gapPct: number;
+  /** Highest mark seen between Friday close and Monday open, vs Friday close (what can liquidate a short). */
+  maxUpPct: number | null;
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** n-th Sunday (1-based) of a month, as a UTC day number. */
+const nthSunday = (y: number, m: number, n: number): number => {
+  const first = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  return 1 + ((7 - first) % 7) + (n - 1) * 7;
+};
+
+/** US daylight time: 2nd Sunday of March 07:00 UTC to 1st Sunday of November 06:00 UTC. */
+export const isUsDst = (t: number): boolean => {
+  const y = new Date(t).getUTCFullYear();
+  const start = Date.UTC(y, 2, nthSunday(y, 2, 2), 7);
+  const end = Date.UTC(y, 10, nthSunday(y, 10, 1), 6);
+  return t >= start && t < end;
+};
+
+/** US cash session times in UTC, daylight-time aware: open 9:30 ET, close 16:00 ET. */
+export const usOpenUtc = (dayStartUtc: number): number => dayStartUtc + (isUsDst(dayStartUtc + 12 * HOUR) ? 13.5 : 14.5) * HOUR;
+export const usCloseUtc = (dayStartUtc: number): number => dayStartUtc + (isUsDst(dayStartUtc + 12 * HOUR) ? 20 : 21) * HOUR;
+
+/** Monday US opens, most recent first, that are <= now. */
+export const recentMondayOpens = (now: number, n: number): number[] => {
+  const d = new Date(now);
+  const daysSinceMon = (d.getUTCDay() + 6) % 7;
+  let monDay = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - daysSinceMon);
+  if (usOpenUtc(monDay) > now) monDay -= 7 * DAY;
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) out.push(usOpenUtc(monDay - k * 7 * DAY));
+  return out;
+};
+
+/** Gap for the weekend that ends at `reopenT` (a Monday US open). Bars must be sorted, <= 1h. */
+const gapEndingAt = (sorted: Bar[], reopenT: number): WeekendGap | null => {
+  const monDay = reopenT - (reopenT % DAY);
+  const friCloseT = usCloseUtc(monDay - 3 * DAY);
+  let fri: Bar | undefined;
+  let re: Bar | undefined;
+  let hi = -Infinity;
+  for (const b of sorted) {
+    if (b.time < friCloseT && b.time >= friCloseT - DAY) fri = b;
+    if (b.time >= friCloseT && b.time < reopenT) hi = Math.max(hi, b.markHigh ?? b.high ?? -Infinity);
+    if (!re && b.time >= reopenT && b.time < reopenT + DAY) re = b;
+  }
+  if (!fri || !re) return null;
+  const fc = fri.markClose ?? fri.close;
+  const ro = re.markOpen ?? re.open;
+  if (!(fc > 0) || !(ro > 0)) return null;
+  const top = Math.max(hi, ro);
+  return { fridayCloseTime: fri.time, fridayClose: fc, reopenTime: re.time, reopenOpen: ro, gapPct: (ro - fc) / fc * 100, maxUpPct: Number.isFinite(top) ? (top - fc) / fc * 100 : null };
+};
+
+/**
+ * Last completed weekend, measured as the risk an xStock holder actually carries:
+ * Friday US cash close -> Monday US cash open (daylight-time aware). Phoenix RWA perps keep
+ * trading on internal pricing while US markets are closed and snap to the external price when
+ * they reopen, so a Sunday-evening reading would miss the snap. Uses mark prices when present.
+ * (US market holidays are not modelled: on a holiday Monday the "open" is the perp's internal price.)
+ */
+export const lastWeekendGap = (bars: Bar[], now = Date.now()): WeekendGap | null => {
+  const sorted = [...bars].sort((a, b) => a.time - b.time);
+  return gapEndingAt(sorted, recentMondayOpens(now, 1)[0]!);
+};
+
+/** The last `n` weekends, most recent first; weekends without data are skipped. */
+export const weekendGaps = (bars: Bar[], now = Date.now(), n = 8): WeekendGap[] => {
+  const sorted = [...bars].sort((a, b) => a.time - b.time);
+  return recentMondayOpens(now, n).map((t) => gapEndingAt(sorted, t)).filter((g): g is WeekendGap => g !== null);
+};
+
+export interface GapStats {
+  weekends: number;
+  meanAbsGapPct: number;
+  maxAbsGapPct: number;
+  worstDownPct: number;
+  worstUpPct: number;
+  downWeekends: number;
+  /** For each leverage: the adverse move that liquidates the short, and how many weekends reached it. */
+  liquidations: { leverage: number; liqMovePct: number; weekendsHit: number; worstUsedPct: number }[];
+  /** Per $1,000 held, 100% hedge: average loss avoided on down weekends and gain given up on up weekends. */
+  per1k: { avgLossAvoided: number; avgGainGivenUp: number; worstLossAvoided: number };
+}
+
+export const gapStats = (gaps: WeekendGap[], leverages = [1, 2, 3]): GapStats | null => {
+  if (!gaps.length) return null;
+  const g = gaps.map((x) => x.gapPct);
+  const down = g.filter((x) => x < 0);
+  const up = g.filter((x) => x > 0);
+  const avg = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
+  return {
+    weekends: gaps.length,
+    meanAbsGapPct: avg(g.map(Math.abs)),
+    maxAbsGapPct: Math.max(...g.map(Math.abs)),
+    worstDownPct: Math.min(0, ...g),
+    worstUpPct: Math.max(0, ...g),
+    downWeekends: down.length,
+    liquidations: leverages.map((leverage) => {
+      const liqMovePct = (1 / leverage - ASSUMED_MMR) * 100;
+      const moves = gaps.map((x) => Math.max(x.gapPct, x.maxUpPct ?? x.gapPct));
+      return { leverage, liqMovePct, weekendsHit: moves.filter((m) => m >= liqMovePct).length, worstUsedPct: Math.max(0, ...moves) / liqMovePct * 100 };
+    }),
+    per1k: {
+      avgLossAvoided: avg(down.map((x) => -x * 10)),
+      avgGainGivenUp: avg(up.map((x) => x * 10)),
+      worstLossAvoided: Math.max(0, ...down.map((x) => -x * 10)),
+    },
+  };
+};
+
+/** Replay: P&L of the holding alone vs holding + short hedge over the gap (ignores basis, funding, fees). */
+export const replayWeekend = (holdingValueUsd: number, hedgeNotionalUsd: number, gapPct: number) => {
+  const unhedged = holdingValueUsd * gapPct / 100;
+  const hedgePnl = -hedgeNotionalUsd * gapPct / 100;
+  return { unhedged, hedged: unhedged + hedgePnl, hedgePnl };
+};
+
+// ---------------------------------------------------------------- holdings
+
+export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+export const walletUsdc = (balances: TokenBalance[]): number =>
+  balances.filter((b) => b.mint === USDC_MINT).reduce((s, b) => s + b.uiAmount, 0);
+
+/** USDC to move into Phoenix so a hedge needing `marginUsd` can open: shortfall + $0.50 buffer, cents rounded up. */
+export const depositForHedge = (marginUsd: number, freeCollateralUsd: number): number => {
+  const short = marginUsd - freeCollateralUsd;
+  return short <= 0 ? 0 : Math.ceil((short + 0.5) * 100) / 100;
+};
+
+/** Validates a wallet <-> Phoenix USDC move. */
+export const validateCollateralMove = (raw: unknown, walletUsd: number, phoenixFreeUsd: number, maxUsd: number) => {
+  const b = (raw ?? {}) as { owner?: unknown; direction?: unknown; usd?: unknown };
+  if (!isPubkey(b.owner)) throw new ValidationError("owner must be a Solana address");
+  if (b.direction !== "deposit" && b.direction !== "withdraw") throw new ValidationError("direction must be deposit or withdraw");
+  const usd = Math.floor(Number(b.usd) * 100) / 100;
+  if (!(usd >= 1)) throw new ValidationError("amount must be at least $1");
+  if (usd > maxUsd) throw new ValidationError(`amount is above the ${fmtUsd(maxUsd)} cap`);
+  if (b.direction === "deposit" && usd > walletUsd + 1e-9) throw new ValidationError(`your wallet has ${fmtUsd(walletUsd)} USDC`);
+  if (b.direction === "withdraw" && usd > phoenixFreeUsd + 1e-9) throw new ValidationError(`your Phoenix account has ${fmtUsd(phoenixFreeUsd)} free to withdraw`);
+  return { owner: b.owner, direction: b.direction as "deposit" | "withdraw", usd };
+};
+
+export interface TokenBalance {
+  mint: string;
+  uiAmount: number;
+  programId: string;
+}
+
+export interface Holding {
+  mint: string;
+  xstock: string;
+  phoenix: string;
+  name: string;
+  amount: number;
+  demo: boolean;
+}
+
+export const isConfiguredMint = (m: string): boolean => m !== "FILL_ME" && isPubkey(m);
+
+/** Matches token balances against the configured xStock map; sums duplicate accounts; drops zero balances. */
+export const matchHoldings = (balances: TokenBalance[], map: XStockEntry[]): Holding[] => {
+  const byMint = new Map(map.filter((e) => isConfiguredMint(e.mint)).map((e) => [e.mint, e]));
+  const acc = new Map<string, Holding>();
+  for (const b of balances) {
+    const e = byMint.get(b.mint);
+    if (!e || !(b.uiAmount > 0)) continue;
+    const h = acc.get(b.mint) ?? { mint: e.mint, xstock: e.xstock, phoenix: e.phoenix.toUpperCase(), name: e.name, amount: 0, demo: false };
+    h.amount += b.uiAmount;
+    acc.set(b.mint, h);
+  }
+  return [...acc.values()];
+};
+
+export const demoHolding = (map: XStockEntry[]): Holding => {
+  const e = map[0] ?? { mint: "DEMO", xstock: "NVDAx", phoenix: "NVDA", name: "NVIDIA" };
+  return { mint: "DEMO", xstock: e.xstock, phoenix: e.phoenix.toUpperCase(), name: e.name, amount: 5, demo: true };
+};
+
+// ---------------------------------------------------------------- summary text
+
+export const fmtUsd = (n: number): string =>
+  (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+
+export const hedgeSummary = (symbol: string, s: HedgeSizing, leverage: number, funding: ReturnType<typeof fundingCostRange> | null): string => {
+  const lines = [
+    `Open a SHORT of ${s.qty.toPrecision(4)} ${symbol} perp (~${fmtUsd(s.notionalUsd)}) on Phoenix, isolated margin ${fmtUsd(s.marginUsd)} at ${leverage}x.`,
+    `If ${symbol} rises about ${(s.liqDistance * 100).toFixed(0)}% (to ~${fmtUsd(s.estLiqPrice)}), this short could be liquidated and you lose the ${fmtUsd(s.marginUsd)} margin; your xStock gains offset most of it. There is no stop-loss by design.`,
+    funding
+      ? `Funding over one weekend (~${WEEKEND_HOURS}h), from the last 30 days: ${fundingWords(funding)}.`
+      : "Funding history unavailable; funding can cost or pay you while the hedge is open.",
+    `Worst fill price accepted: ${fmtUsd(s.limitPrice)}. Protection is partial: the perp and the xStock can move differently (basis), and the hedge does nothing once closed.`,
+  ];
+  return lines.join("\n");
+};
+
+// ---------------------------------------------------------------- receipts & reminders
+
+/** The fields of Phoenix's PositionSummary (GET /v1/users/{user}/positions) a receipt needs. Decimal strings. */
+export interface PositionRecord {
+  positionId: string;
+  marketSymbol: string;
+  side: string;
+  status: string;
+  openedAt: string;
+  closedAt: string | null;
+  entrySize: string;
+  avgEntryPrice: string;
+  exitSize: string;
+  avgExitPrice: string | null;
+  realizedPnl: string;
+  fundingPayment: string;
+  fees: string;
+  netPnl: string;
+  closeReason?: string | null;
+}
+
+export interface Receipt {
+  positionId: string;
+  symbol: string;
+  status: string;
+  openedAt: string;
+  closedAt: string | null;
+  hours: number | null;
+  size: number;
+  notionalUsd: number;
+  entry: number;
+  exit: number | null;
+  movePct: number | null;
+  realizedPnl: number;
+  funding: number;
+  fees: number;
+  netPnl: number;
+  /** What the same-size xStock position did over the same window (perp prices; ignores basis). */
+  sharesPnlEstimate: number | null;
+  combinedEstimate: number | null;
+  weekendsCovered: number;
+  closeReason: string | null;
+  summary: string;
+}
+
+const n0 = (s: string | null | undefined): number => {
+  const v = Number(s);
+  return Number.isFinite(v) ? v : 0;
+};
+
+/** Number of Friday-close -> Monday-open windows fully inside [open, close]. */
+export const weekendsCovered = (openMs: number, closeMs: number): number => {
+  if (!(closeMs > openMs)) return 0;
+  let c = 0;
+  for (const mon of recentMondayOpens(closeMs, 60)) {
+    if (mon < openMs) break;
+    const fri = usCloseUtc(mon - (mon % DAY) - 3 * DAY);
+    if (fri >= openMs) c++;
+  }
+  return c;
+};
+
+export const toReceipt = (p: PositionRecord, now = Date.now()): Receipt => {
+  const size = Math.abs(n0(p.entrySize));
+  const entry = n0(p.avgEntryPrice);
+  const exit = p.avgExitPrice ? n0(p.avgExitPrice) : null;
+  const openMs = Date.parse(p.openedAt);
+  const closeMs = p.closedAt ? Date.parse(p.closedAt) : now;
+  const isShort = /short|ask|sell/i.test(p.side);
+  const movePct = exit && entry ? (exit - entry) / entry * 100 : null;
+  const sharesPnlEstimate = exit && isShort ? (exit - entry) * size : null;
+  const netPnl = n0(p.netPnl);
+  const combinedEstimate = sharesPnlEstimate === null ? null : sharesPnlEstimate + netPnl;
+  const wk = Number.isFinite(openMs) ? weekendsCovered(openMs, closeMs) : 0;
+  const r: Receipt = {
+    positionId: p.positionId,
+    symbol: p.marketSymbol,
+    status: p.status,
+    openedAt: p.openedAt,
+    closedAt: p.closedAt,
+    hours: Number.isFinite(openMs) ? (closeMs - openMs) / HOUR : null,
+    size,
+    notionalUsd: size * entry,
+    entry,
+    exit,
+    movePct,
+    realizedPnl: n0(p.realizedPnl),
+    funding: n0(p.fundingPayment),
+    fees: n0(p.fees),
+    netPnl,
+    sharesPnlEstimate,
+    combinedEstimate,
+    weekendsCovered: wk,
+    closeReason: p.closeReason ?? null,
+    summary: "",
+  };
+  r.summary = movePct === null || sharesPnlEstimate === null
+    ? `${p.marketSymbol} hedge is open: ${size} short from ${fmtUsd(entry)}.`
+    : movePct < 0
+      ? `${p.marketSymbol} fell ${Math.abs(movePct).toFixed(2)}% while protected. The same amount of shares lost about ${fmtUsd(Math.abs(sharesPnlEstimate))}; the hedge returned ${fmtUsd(netPnl)} after ${fmtUsd(r.fees)} fees and ${fmtUsd(r.funding)} funding, so the net result was ${fmtUsd(combinedEstimate ?? 0)}.`
+      : `${p.marketSymbol} rose ${Math.abs(movePct).toFixed(2)}% while protected. The shares gained about ${fmtUsd(sharesPnlEstimate)}; the hedge returned ${fmtUsd(netPnl)} (the price of protection), so the net result was ${fmtUsd(combinedEstimate ?? 0)}.`;
+  return r;
+};
+
+const icsTime = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+/** Calendar reminder for the next Monday US open (+15 min): "unwind your hedge". RFC 5545, CRLF line endings. */
+export const icsReminder = (symbol: string, now = Date.now(), url = ""): { ics: string; at: number } => {
+  const at = recentMondayOpens(now + 7 * DAY, 1)[0]! + 15 * 60_000;
+  const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:ws-${sym}-${at}@weekend-shield`,
+    `DTSTAMP:${icsTime(now)}`,
+    `DTSTART:${icsTime(at)}`,
+    `DTEND:${icsTime(at + 15 * 60_000)}`,
+    `SUMMARY:Weekend Shield: review/close your ${sym} hedge`,
+    `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekend Shield and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:Close your ${sym} hedge?`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  return { ics: lines.join("\r\n") + "\r\n", at };
+};
