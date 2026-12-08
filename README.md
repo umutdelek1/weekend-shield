@@ -57,7 +57,7 @@ Built during Dec 1–8 2026 for the Solana perps hackathon.
 ```bash
 npm install
 cp .env.example .env      # set RPC_URL (private RPC recommended)
-# fill real mints in config/xstocks.json
+# xStock mints are already set in config/xstocks.json
 npm run typecheck && npm test
 npm run doctor -- <WALLET> # live self-check + simulated hedge, writes doctor-report.txt
 npm start                  # http://localhost:8787

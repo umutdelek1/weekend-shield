@@ -18,6 +18,8 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 | Docs | README (EN), BENIOKU.md (TR, step-by-step for the owner), SUBMISSION.md (form copy), VIDEO_SCRIPT.md (demo script) |
 
 ## 3. Immediate next steps (in order)
+> The full shared checklist for the owner (Umut) and the agent, with who does what, is **`YAPILACAKLAR.md`** (Turkish). Keep its checkboxes up to date.
+
 1. `npm install && npm test`
 2. **`npm run doctor -- <WALLET_ADDRESS>`** checks every live assumption against mainnet and writes `doctor-report.txt`:
    - RPC and the six mints (exist, Token-2022, Jupiter price)

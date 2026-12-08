@@ -1,6 +1,7 @@
 # Weekend Shield — Türkçe kılavuz (Windows PowerShell)
 
 Bu dosya tek başına yeterlidir: kurulum → otomatik kontrol → canlı test → video → teslim.
+**İşaretlenebilir görev listesi (Umut + T3, kim ne yapar):** `YAPILACAKLAR.md`
 Teslim: **9 Aralık 00:00 (İstanbul)** = 8 Aralık 16:00 ET. Hedef: 21:00'de video hazır, 22:00'de teslim edilmiş.
 
 ## 1. Kurulum (10 dk)
