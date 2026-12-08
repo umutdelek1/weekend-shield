@@ -116,7 +116,7 @@ Mobile, 390 px wide:
 |---|---|
 | <img src="docs/screen-hero-live.png" width="300"> | <img src="docs/screen-card-live.png" width="300"> |
 
-| A real xStocks wallet, checked read-only (`/?wallet=`) | Which xStock gaps the most? |
+| A real xStocks wallet, checked read-only on mobile (`/?wallet=`) | Market comparison on desktop |
 |---|---|
 | <img src="docs/screen-wallet-risk-live.png" width="300"> | <img src="docs/screen-compare-live.png" width="300"> |
 
