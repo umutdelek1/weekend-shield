@@ -14,9 +14,9 @@ Teknik bağlam ve kurallar: `AGENTS.md`. **T3'e verilecek hazır mesajlar: `T3_G
 - Teslimden hemen önce siteyi bir kez aç: karşılaştırma tablosu önbelleğe girer (soğukta ~13 sn).
 
 ## A. Canlı kontrol (~5 dk) — KURULUM YOK
-Canlı uygulama: **https://weekend-shield.vercel.app** (Vercel'de yayında, `main`'e her push otomatik yayınlanır).
+Canlı uygulama: **https://weekender-sol.vercel.app** (Vercel'de yayında, `main`'e her push otomatik yayınlanır).
 Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek bir Phoenix hesabıyla **hedge açma ve kapatma simülasyonları "would succeed"**. Ayrıntı: `AGENTS.md` §2.
-- [ ] 👤 https://weekend-shield.vercel.app/doctor.html aç → kendi Solflare **adresini** yapıştır (seed/özel anahtar asla) → **Run**
+- [ ] 👤 https://weekender-sol.vercel.app/doctor.html aç → kendi Solflare **adresini** yapıştır (seed/özel anahtar asla) → **Run**
 - [ ] 🤝 Sonuç:
   - 0 FAIL → B'ye geç. Beklenen WARN'lar: "no supported xStock" (henüz NVDAx yoksa), "SIMULATED $1 deposit … expected" (cüzdanda USDC yoksa), "GOOGLx / QQQx Jupiter price" (uygulama bu durumda perp fiyatını kullanır).
   - FAIL var → **Copy report** → T3'e ya da Claude'a ver. T3: düzelt → `npm test` + `npx tsc --noEmit -p .` + **`npm run build:vercel`** → commit + push → ~1 dk sonra yayında → doctor'ı tekrar çalıştır.
@@ -25,7 +25,7 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
 - [ ] 👤 phoenix.trade'i Solflare cüzdanıyla bir kez aç, hesap oluştur (Phoenix'in kullanım şartları ve bölge kuralları geçerli)
 - [ ] 👤 Cüzdanda: ~15 $ NVDAx (Solflare → Swap) + ~20 USDC + işlem ücreti için biraz SOL
 - [ ] 👤 Telefonda şu linki aç (Solflare uygulama içi tarayıcısında açılır):
-  `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekend-shield.vercel.app?ref=https%3A%2F%2Fweekend-shield.vercel.app` → risk kutusu → Connect → NVDAx kartı: oran %100, kaldıraç 2x → Reduce weekend risk → (gerekirse "Add $N USDC and hedge") → özeti oku → Sign → Solflare'de onayla
+  `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekender-sol.vercel.app?ref=https%3A%2F%2Fweekender-sol.vercel.app` → risk kutusu → Connect → NVDAx kartı: oran %100, kaldıraç 2x → Reduce weekend risk → (gerekirse "Add $N USDC and hedge") → özeti oku → Sign → Solflare'de onayla
 - [ ] 👤 Solscan linkinin açıldığını gör. "📅 Add a Monday-open reminder" linkine dokun
 - [ ] 👤 2–3 dk sonra Close hedge → onayla → "Protection receipts" → **Open receipt** → linki kopyala
 - [ ] 🤖 Makbuz linkini `SUBMISSION.md` → `<RECEIPT_URL>` yerine yaz
@@ -35,8 +35,8 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
 ## C. Gerçek kullanıcı kanıtı (paralel, 30–60 dk)
 - [ ] 👤 3–5 xStock sahibine sayfayı ya da ekran görüntüsünü göster (Solflare / xStocks / Phoenix Discord'ları, X)
   - Hazır mesajlar (kopyala-yapıştır, İngilizce):
-    - **xStocks sahiplerine (X / Discord):** "Holding NVDAx/TSLAx on Solana? The token trades all weekend, the stock doesn't. I built Weekender: paste your wallet and see what the last 8 weekend gaps would have cost you, then hedge it with one Phoenix perp short signed in Solflare. Read-only check: https://weekend-shield.vercel.app/?wallet=<YOUR_ADDRESS> — would you use this before earnings or the Christmas long weekend? What would stop you?"
-    - **Phoenix kullanıcılarına:** "Built on Phoenix equity perps: Weekender sizes an isolated short against the xStocks you actually hold (no naked shorts, ≤3x, no stop by design), suggests the leverage that survived the last 8 weekends, and gives a receipt from Phoenix's position history. Christmas is a ~92h gap (US close Thu Dec 24 1pm ET → Mon Dec 28). Feedback welcome: https://weekend-shield.vercel.app"
+    - **xStocks sahiplerine (X / Discord):** "Holding NVDAx/TSLAx on Solana? The token trades all weekend, the stock doesn't. I built Weekender: paste your wallet and see what the last 8 weekend gaps would have cost you, then hedge it with one Phoenix perp short signed in Solflare. Read-only check: https://weekender-sol.vercel.app/?wallet=<YOUR_ADDRESS> — would you use this before earnings or the Christmas long weekend? What would stop you?"
+    - **Phoenix kullanıcılarına:** "Built on Phoenix equity perps: Weekender sizes an isolated short against the xStocks you actually hold (no naked shorts, ≤3x, no stop by design), suggests the leverage that survived the last 8 weekends, and gives a receipt from Phoenix's position history. Christmas is a ~92h gap (US close Thu Dec 24 1pm ET → Mon Dec 28). Feedback welcome: https://weekender-sol.vercel.app"
   - Yanıtları (izin alarak) Claude'a yapıştır; isimsiz, kelimesi kelimesine olmadan `SUBMISSION.md`'ye yazılır.
 - [ ] 🤖 Gelen **gerçek** yanıtları (izin alarak, isim olmadan) `SUBMISSION.md` → "Traction / validation" altına yaz. Yanıt gelmezse o bölümü sil: uydurma alıntı yok.
 
@@ -51,7 +51,7 @@ Claude 81 saniyelik bir demo hazırladı (yeni tasarım + geri test sahnesiyle) 
 ## E. Teslim (~20 dk, en geç 21:00)
 - [ ] 🤖 `SUBMISSION.md`'de `<…>` kalmadığını kontrol et; her cümle doğru mu bak
 - [ ] 🤖 Son değişiklikleri commit + push et (`.env` ve `doctor-report.txt` gitmesin)
-- [ ] 👤 Hackathon sayfasında formu doldur: metinler `SUBMISSION.md`'den, kod https://github.com/umutdelek1/weekend-shield, canlı link https://weekend-shield.vercel.app
+- [ ] 👤 Hackathon sayfasında formu doldur: metinler `SUBMISSION.md`'den, kod https://github.com/umutdelek1/weekend-shield, canlı link https://weekender-sol.vercel.app
 - [ ] 👤 Teslimin onay e-postasını/ekranını kaydet
 
 ## F. İsteğe bağlı (vakit kalırsa)

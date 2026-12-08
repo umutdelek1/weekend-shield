@@ -3,7 +3,7 @@ import textwrap, sys
 W,H=1920,1080
 BG=(15,15,18); ACC=(242,169,0); FG=(238,238,238); MUT=(160,160,165)
 F=lambda sz,b=False: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if b else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",sz)
-FOOT="Live Phoenix data captured Dec 8 2026, 13:56–14:38 UTC  ·  weekend-shield.vercel.app"
+FOOT="Live Phoenix data captured Dec 8 2026, 13:56–14:38 UTC  ·  weekender-sol.vercel.app"
 
 def wrap(d, text, font, width):
     out=[]
@@ -58,7 +58,7 @@ S=[
  ("phone","stills/s7_tsla_replay.jpg","Last weekend, replayed","TSLA: −12.2% from Friday close to Monday open","$1,000 of TSLAx lost $122. With a 100% hedge the loss was about $0, before basis, funding and fees."),
  ("text","Monday","Close in one tap. Keep the receipt.","A calendar nudge after the US open. The close is atomic: the short is fully closed and the margin swept back, or nothing happens. Every closed hedge gets a shareable receipt built only from Phoenix's public position history.",False),
  ("phone","stills/s8_doctor_b.jpg","Verified on mainnet","0 failures against Solana mainnet","A built-in check runs against real Phoenix accounts: the hedge, the close and the isolated margin sweep all simulate as 'would succeed'. Nothing is signed or sent."),
- ("text","Try it","weekend-shield.vercel.app","Code: github.com/umutdelek1/weekend-shield\nBuilt on Phoenix Perpetuals · Solflare · xStocks (Token-2022) · Solana\nNot investment advice. Protection is partial.",True),
+ ("text","Try it","weekender-sol.vercel.app","Code: github.com/umutdelek1/weekend-shield\nBuilt on Phoenix Perpetuals · Solflare · xStocks (Token-2022) · Solana\nNot investment advice. Protection is partial.",True),
 ]
 if __name__=="__main__":
     only=set(sys.argv[1:])

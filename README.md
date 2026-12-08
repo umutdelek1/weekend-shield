@@ -1,13 +1,13 @@
 # Weekender
 
-*(Formerly "Weekend Shield"; the URL and repository keep the old name.)*
+*(Formerly "Weekend Shield". Live at weekender-sol.vercel.app; the old weekend-shield.vercel.app address and the repository name still work.)*
 
 **One-tap weekend and earnings-gap protection for people who hold tokenized US stocks (xStocks) on Solana. It opens a small isolated short on the matching Phoenix Perpetuals equity perp, and you sign it in Solflare.**
 
 | | |
 |---|---|
-| Live app | https://weekend-shield.vercel.app. Any browser shows a wallet-free preview with live Phoenix data; open it in Solflare to hedge. |
-| Live self-check against mainnet | https://weekend-shield.vercel.app/doctor.html |
+| Live app | https://weekender-sol.vercel.app. Any browser shows a wallet-free preview with live Phoenix data; open it in Solflare to hedge. |
+| Live self-check against mainnet | https://weekender-sol.vercel.app/doctor.html |
 | Hackathon | Solana Foundation "Perps and Prediction Markets", Dec 1–8 2026 |
 | Partners used | **Phoenix Perpetuals** (Rise SDK 0.13), **Solflare** (in-app browser and signing), **xStocks** (Token-2022) |
 | Stack | TypeScript (Node 20), `@solana/kit` v0 transactions, vanilla JS front-end with no build step, Vercel (static files plus one function) |
@@ -46,17 +46,17 @@
 **What it is:** a mobile web page that runs in Solflare's in-app browser. It reads the xStocks in your wallet, shows the weekend-gap risk and what protection would cost, and builds one **unsigned** transaction: an isolated-margin short on Phoenix, at most 3x, never larger than what you hold. You sign it, and the server never sees a key. On Monday you close it with one atomic transaction and get a receipt built from Phoenix's public position history.
 
 **Try it without a wallet (all live mainnet data):**
-1. Open https://weekend-shield.vercel.app in any browser. You see the countdown to the next US close (holiday-aware), a preview holding card with the last 8 weekend gaps, a backtest, the suggested leverage, and a quote button. The quote returns the same sizing and summary as a real hedge, with no transaction.
+1. Open https://weekender-sol.vercel.app in any browser. You see the countdown to the next US close (holiday-aware), a preview holding card with the last 8 weekend gaps, a backtest, the suggested leverage, and a quote button. The quote returns the same sizing and summary as a real hedge, with no transaction.
 2. Scroll to **"Which xStock gaps the most?"** to see every supported xStock side by side.
 3. Paste any xStocks holder address (for example one from the NVDAx holders list on Solscan) into **"Check a wallet"**, or open `/?wallet=<address>`. This shows that wallet's whole weekend exposure, read-only. Nothing can be signed in this view.
-4. Open https://weekend-shield.vercel.app/doctor.html. It checks every external assumption against mainnet and **simulates the hedge, the close and a USDC deposit on-chain** (`simulateTransaction`, nothing is signed or sent).
+4. Open https://weekender-sol.vercel.app/doctor.html. It checks every external assumption against mainnet and **simulates the hedge, the close and a USDC deposit on-chain** (`simulateTransaction`, nothing is signed or sent).
 
 **Verify the guards from a terminal:**
 ```bash
-curl -s "https://weekend-shield.vercel.app/api/quote?symbol=NVDA&notional=200&leverage=9"   # 400: leverage cap
-curl -s "https://weekend-shield.vercel.app/api/quote?symbol=TSLA&notional=200&leverage=2"   # sizing + plain-English summary
-curl -s "https://weekend-shield.vercel.app/api/compare"                                      # all xStocks, live
-curl -s "https://weekend-shield.vercel.app/api/config"                                       # caps + next market break
+curl -s "https://weekender-sol.vercel.app/api/quote?symbol=NVDA&notional=200&leverage=9"   # 400: leverage cap
+curl -s "https://weekender-sol.vercel.app/api/quote?symbol=TSLA&notional=200&leverage=2"   # sizing + plain-English summary
+curl -s "https://weekender-sol.vercel.app/api/compare"                                      # all xStocks, live
+curl -s "https://weekender-sol.vercel.app/api/config"                                       # caps + next market break
 ```
 
 **Verify the code:**
@@ -84,7 +84,7 @@ The hackathon asks: *could this be a real product that people will actually use?
 | Criterion | Evidence in this repo |
 |---|---|
 | **Real user, real problem** | xStocks trade 24/7 on Solana, but their underlying shares don't. The Friday-close to Monday-open move arrives as one jump. The app measures that jump from Phoenix candles, per holding and for the whole wallet (§5, §8). Real data point: Phoenix's NVDA perp reopened about +33.7% above Friday's close on Mon Nov 23 2026. A 3x short would have been liquidated, a 2x short would not. The app reports exactly this kind of fact. |
-| **Working end-to-end product** | Live at weekend-shield.vercel.app. The flow covers holdings → risk → cost → unsigned tx → wallet signature → relay → confirmation polling → Monday reminder (.ics) → atomic close → receipt. The hedge and close transactions are proven by on-chain simulation against mainnet (§10). |
+| **Working end-to-end product** | Live at weekender-sol.vercel.app. The flow covers holdings → risk → cost → unsigned tx → wallet signature → relay → confirmation polling → Monday reminder (.ics) → atomic close → receipt. The hedge and close transactions are proven by on-chain simulation against mainnet (§10). |
 | **Why Solana / partner integration** | xStocks are Token-2022 tokens read directly from the wallet. Phoenix equity perps keep trading while US markets are closed, which is what makes a weekend hedge possible at all. Phoenix provides isolated margin (`transferAmount`) and reduce-only orders. Solflare's universal browse link and signing are used. Sub-cent fees make a $20–$2,000 one-weekend hedge economically sensible (§6, §7). |
 | **Execution quality** | Pure logic sits in `src/core.ts` and is unit-tested. Every SDK call is in one file (`src/phoenix.ts`). The server never signs. Product guards are enforced server-side (§9). There are 78 tests, a live doctor that caught and fixed six integration bugs before any user funds were involved (§10), RPC failover, edge caching, rate limits, security headers and a vendored signing bundle. |
 | **Honesty** | The data provenance table (§11) and the limits list (§15) say exactly what is live, what is simulated and what is sample data. |

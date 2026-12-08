@@ -16,7 +16,7 @@ npm test            # 78 test geçmeli
 xStock mint adresleri **artık dolu** (`config\xstocks.json`, Solflare'in doğrulanmış token sayfalarından kontrol edildi).
 
 ## 2. Otomatik kontrol (5 dk)
-**En kolayı (kurulum yok):** https://weekend-shield.vercel.app/doctor.html açın, cüzdan adresinizi yapıştırın, **Run** → rapor ekranda, **Copy report** ile kopyalanır. Ayrıntı: `YAPILACAKLAR.md` A bölümü.
+**En kolayı (kurulum yok):** https://weekender-sol.vercel.app/doctor.html açın, cüzdan adresinizi yapıştırın, **Run** → rapor ekranda, **Copy report** ile kopyalanır. Ayrıntı: `YAPILACAKLAR.md` A bölümü.
 
 **Komut satırından:**
 ```powershell

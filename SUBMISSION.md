@@ -10,8 +10,8 @@ One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix p
 **Track:** Main track (Solana Foundation) · built on Phoenix Perpetuals, signed in Solflare (Phantom and Backpack also detected) · RWA / tokenized equities
 
 **Links**
-- Live app: https://weekend-shield.vercel.app (any browser shows a live preview without a wallet; open in Solflare to hedge)
-- Live self-check against mainnet: https://weekend-shield.vercel.app/doctor.html
+- Live app: https://weekender-sol.vercel.app (any browser shows a live preview without a wallet; open in Solflare to hedge)
+- Live self-check against mainnet: https://weekender-sol.vercel.app/doctor.html
 - Code: https://github.com/umutdelek1/weekend-shield
 - Demo video: <VIDEO_URL>
 - Live protection receipt: <RECEIPT_URL> *(only if you ran a live hedge)*
@@ -30,7 +30,7 @@ A mobile page that runs inside Solflare's in-app browser:
    A backtest on the card answers "why bother?" with real data: hedging 50% of $1,000 NVDAx at 2x every weekend for the last 8 weekends would have cut the worst weekend from −$69 to −$34 and halved weekend swings, while the hedge earned $3.75 in funding against $2.80 in fees (Phoenix data, Dec 8). It also gives up half the gains in up weeks, and the card says so.
 4. Earnings are on the card too, from Phoenix's own market metadata ("reports Feb 24 after the close — protect before the US close"), with a warning banner in the final week and a calendar reminder.
 5. **Your whole wallet at a glance:** one card sums every past weekend across all your xStocks (for one real xStocks wallet on Dec 8: "$25k held, the worst of the last 8 weekends cost $449, $207 with half of it protected, $7.2k USDC margin protects it all"). Each holding gets a **suggested leverage**: the highest one that kept a safe liquidation cushion through every one of those weekends, applied with one tap.
-6. **Check any wallet, read-only:** paste an address or share `weekend-shield.vercel.app/?wallet=<address>` to see that wallet's weekend exposure without connecting. Useful for a friend's wallet or a public whale, and for showing the problem before anyone signs anything. A side-by-side table shows which xStock gaps the most.
+6. **Check any wallet, read-only:** paste an address or share `weekender-sol.vercel.app/?wallet=<address>` to see that wallet's weekend exposure without connecting. Useful for a friend's wallet or a public whale, and for showing the problem before anyone signs anything. A side-by-side table shows which xStock gaps the most.
 7. **Real US market calendar:** holidays and early closes are built in, so the page knows that Christmas 2026 is a 92-hour gap (US markets close Thu Dec 24 at 1:00 pm ET, reopen Mon Dec 28) and says "Long weekend ahead: protect before the close". Reminders move to Tuesday after a Monday holiday.
 8. One tap adds a Monday-open reminder to your phone's calendar (.ics, no account, no bot).
 9. "Close hedge" is one atomic transaction: a reduce-only buy plus a margin sweep, all or nothing.

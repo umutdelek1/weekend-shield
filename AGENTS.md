@@ -11,7 +11,7 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 ## 2. Current status (Dec 8 2026, ~14:10 Istanbul)
 | Area | Status |
 |---|---|
-| Live app | **https://weekend-shield.vercel.app** (Vercel project `weekend-shield`, team `umut-28c4`, auto-deploys every push to `main`) |
+| Live app | **https://weekender-sol.vercel.app** (Vercel project `weekend-shield`, team `umut-28c4`, auto-deploys every push to `main`) |
 | Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **78/78 pass**. **Always `git pull` first** (Claude also pushed to `main` on Dec 8) |
 | Live verification (mainnet, via `/api/doctor?sample=1`) | **0 FAIL.** RPC, the six mints, Phoenix markets (`NVDA`, `TSLA`, … plain symbols, status `active`), funding (1h, timestamps in s, positive = longs pay shorts), candles (ms, mark fields, 8/8 weekends), trader snapshot, position history. **On-chain simulations with a real Phoenix account:** $10 isolated hedge ✅ would succeed (~0.75M CU, 670 B); reduce-only close ✅ would succeed (cross ~0.36M CU; **isolated close + margin sweep ✅**); $1 deposit builds and runs up to the balance check (the sample wallet had no USDC) |
 | Product (Dec 8 eve) | Backtest 'hedge every weekend' (core.backtestWeekends, mirrored in app.js, live with sliders; per-weekend funding from 60 d paged history, taker fee, liquidation at weekend high); 'protection pays you' funding badge; earnings preset + after-gap close reminder (`kind=earnings-close`); dark design with hero showing last weekend's real gaps |
@@ -26,14 +26,14 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 > The full shared checklist for the owner (Umut) and the agent, with who does what, is **`YAPILACAKLAR.md`** (Turkish). Keep its checkboxes up to date. Ready-made per-step task messages: **`T3_GOREVLER.md`**.
 
 1. `npm install && npm test`
-2. **https://weekend-shield.vercel.app/doctor.html** (or `npm run doctor -- <WALLET_ADDRESS>`) checks every live assumption against mainnet and writes `doctor-report.txt`:
+2. **https://weekender-sol.vercel.app/doctor.html** (or `npm run doctor -- <WALLET_ADDRESS>`) checks every live assumption against mainnet and writes `doctor-report.txt`:
    - RPC and the six mints (exist, Token-2022, Jupiter price)
    - Phoenix market symbols and status strings, orderbook mid, perp/xStock basis
    - funding (units, interval, sign) and 60 days of 1h candles
    - wallet holdings, Phoenix account, position-history API
    - **on-chain simulation** of a $1 deposit and a $10 hedge (nothing is signed or sent)
 3. Fix every FAIL/WARN. Likely spots are listed in §6.
-4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekend-shield.vercel.app?ref=https%3A%2F%2Fweekend-shield.vercel.app` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
+4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekender-sol.vercel.app?ref=https%3A%2F%2Fweekender-sol.vercel.app` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
 5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul (18:00 UTC) as the internal target; the hard deadline is 16:00 ET = 21:00 UTC = 00:00 Istanbul**.
 
 ## 4. Hard rules (do not break)
@@ -86,7 +86,7 @@ test/           vitest: core.test.ts, portfolio.test.ts, server.test.ts, tx.test
 - `api/index.mjs` is a **prebuilt esbuild bundle** of `src/vercel-entry.ts` (Vercel does not compile our TS).
   **After any change in `src/`, run `npm run build:vercel` and commit `api/index.mjs`**, or production keeps running the old code.
 - The project is linked to GitHub, so every push to `main` deploys to production. Env vars are optional (defaults in `src/config.ts`). A private `RPC_URL` is recommended under load.
-- Live check without installing anything: `https://weekend-shield.vercel.app/doctor.html` (same checks as `npm run doctor`, via `GET /api/doctor?owner=`).
+- Live check without installing anything: `https://weekender-sol.vercel.app/doctor.html` (same checks as `npm run doctor`, via `GET /api/doctor?owner=`).
 
 ## 8. Commands
 ```bash
