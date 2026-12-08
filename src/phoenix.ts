@@ -18,7 +18,7 @@ import {
   type PhoenixClient,
 } from "@ellipsis-labs/rise";
 import { nextEarnings, type Bar, type EarningsDate, type FundingPoint, type PositionRecord } from "./core.js";
-import type { Ix } from "./tx.js";
+import { computeBudgetIxs, isComputeBudgetIx, type Ix } from "./tx.js";
 
 export const QUOTE_LOTS_PER_USD = 1_000_000;
 const TF_MS: Record<string, number> = { "1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "4h": 14_400_000, "1d": 86_400_000 };
@@ -188,7 +188,8 @@ export class RisePhoenixGateway implements PhoenixGateway {
     // USDC has 6 decimals; the SDK converts USDC <-> Phoenix canonical token (Ember) inside the same flow.
     const input = { authority: p.owner as never, amount: BigInt(Math.round(p.usd * 1_000_000)), traderPdaIndex: this.pdaIndex };
     const r = p.direction === "deposit" ? await this.client.ixs.buildDepositIxs(input) : await this.client.ixs.buildWithdrawIxs(input);
-    return r.instructions as Ix[];
+    const ixs = r.instructions as Ix[];
+    return ixs.some(isComputeBudgetIx) ? ixs : [...computeBudgetIxs(400_000), ...ixs];
   }
 
   async buildUnwindIxs(p: { owner: string; market: MarketInfo; position: HedgePosition; limitPrice: number }): Promise<Ix[]> {
@@ -207,7 +208,8 @@ export class RisePhoenixGateway implements PhoenixGateway {
       minBaseUnitsToFill: dec(Math.abs(p.position.baseUnits)),
       orderFlags: OrderFlags.ReduceOnly,
     });
-    const ixs = flat(await this.client.ixs.buildPlaceMarketOrder({ ...base, orderPacket: packet }));
+    // The SDK's raw order ix carries no compute budget; Phoenix orders need ~0.75M CU (verified live).
+    const ixs = [...computeBudgetIxs(1_200_000), ...flat(await this.client.ixs.buildPlaceMarketOrder({ ...base, orderPacket: packet }))];
     if (p.position.subaccountIndex > 0) {
       // Margin goes back to the Phoenix parent account (withdraw to wallet from Phoenix app).
       // TODO(live): confirm the sweep succeeds in the same tx right after the close fills.

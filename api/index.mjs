@@ -46875,6 +46875,44 @@ var HAWKEYE_PROGRAM_ADDRESS$1 = address("RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7
 var FLAME_PROGRAM_ADDRESS = address("FLameGi7e6q6oDf4osFqQFtFJureWKKpnMFU4JmiRDvF");
 var ALLOW_ESCROW_REQUEST_PERMISSION = 1n << 8n;
 
+// src/tx.ts
+var COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111";
+var isComputeBudgetIx = (ix) => ix.programAddress === COMPUTE_BUDGET_PROGRAM;
+var computeBudgetIxs = (units = 1e6, microLamportsPerCu = 2e4) => {
+  const limit = new Uint8Array(5);
+  limit[0] = 2;
+  new DataView(limit.buffer).setUint32(1, units, true);
+  const out = [{ programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data: limit }];
+  if (microLamportsPerCu > 0) {
+    const price = new Uint8Array(9);
+    price[0] = 3;
+    new DataView(price.buffer).setBigUint64(1, BigInt(microLamportsPerCu), true);
+    out.push({ programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data: price });
+  }
+  return out;
+};
+var MAX_TX_BYTES = 1232;
+var compileIxs = (ixs, feePayer, lifetime) => compileTransaction(
+  pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayer(feePayer, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+    // SDK instructions are structurally kit instructions; branded generics differ.
+    (m) => appendTransactionMessageInstructions(ixs, m)
+  )
+);
+var txSize = (ixs, feePayer) => getTransactionEncoder().encode(
+  compileIxs(ixs, feePayer, { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 0n })
+).length;
+var buildUnsignedTx = async (rpc, ixs, feePayer) => {
+  const size = txSize(ixs, feePayer);
+  if (size > MAX_TX_BYTES) {
+    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}). TODO(live): split into two transactions.`);
+  }
+  const { value: lifetime } = await rpc.getLatestBlockhash().send();
+  return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime)), size };
+};
+
 // src/phoenix.ts
 var QUOTE_LOTS_PER_USD3 = 1e6;
 var TF_MS = { "1m": 6e4, "5m": 3e5, "15m": 9e5, "1h": 36e5, "4h": 144e5, "1d": 864e5 };
@@ -46979,7 +47017,8 @@ var RisePhoenixGateway = class {
   async buildCollateralIxs(p) {
     const input2 = { authority: p.owner, amount: BigInt(Math.round(p.usd * 1e6)), traderPdaIndex: this.pdaIndex };
     const r = p.direction === "deposit" ? await this.client.ixs.buildDepositIxs(input2) : await this.client.ixs.buildWithdrawIxs(input2);
-    return r.instructions;
+    const ixs = r.instructions;
+    return ixs.some(isComputeBudgetIx) ? ixs : [...computeBudgetIxs(4e5), ...ixs];
   }
   async buildUnwindIxs(p) {
     const base = {
@@ -46997,7 +47036,7 @@ var RisePhoenixGateway = class {
       minBaseUnitsToFill: dec(Math.abs(p.position.baseUnits)),
       orderFlags: OrderFlags.ReduceOnly
     });
-    const ixs = flat(await this.client.ixs.buildPlaceMarketOrder({ ...base, orderPacket: packet }));
+    const ixs = [...computeBudgetIxs(12e5), ...flat(await this.client.ixs.buildPlaceMarketOrder({ ...base, orderPacket: packet }))];
     if (p.position.subaccountIndex > 0) {
       ixs.push(
         ...flat(
@@ -47079,29 +47118,6 @@ var jupiterPrice = async (mint, apiKey = "", f = fetch) => {
   } catch {
     return null;
   }
-};
-
-// src/tx.ts
-var MAX_TX_BYTES = 1232;
-var compileIxs = (ixs, feePayer, lifetime) => compileTransaction(
-  pipe(
-    createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayer(feePayer, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
-    // SDK instructions are structurally kit instructions; branded generics differ.
-    (m) => appendTransactionMessageInstructions(ixs, m)
-  )
-);
-var txSize = (ixs, feePayer) => getTransactionEncoder().encode(
-  compileIxs(ixs, feePayer, { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 0n })
-).length;
-var buildUnsignedTx = async (rpc, ixs, feePayer) => {
-  const size = txSize(ixs, feePayer);
-  if (size > MAX_TX_BYTES) {
-    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}). TODO(live): split into two transactions.`);
-  }
-  const { value: lifetime } = await rpc.getLatestBlockhash().send();
-  return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime)), size };
 };
 
 // src/doctor.ts
@@ -47391,7 +47407,8 @@ var handlers = (d) => {
     const pre = deposit > 0 ? await d.phoenix.buildCollateralIxs({ owner: h.owner, usd: deposit, direction: "deposit" }) : [];
     let built;
     try {
-      built = await buildUnsignedTx(d.rpc, [...pre, ...ixs], address(h.owner));
+      const preNoBudget = ixs.some(isComputeBudgetIx) ? pre.filter((ix) => !isComputeBudgetIx(ix)) : pre;
+      built = await buildUnsignedTx(d.rpc, [...preNoBudget, ...ixs], address(h.owner));
     } catch (e4) {
       if (pre.length && e4 instanceof Error && /bytes/.test(e4.message)) {
         throw new ValidationError(`Moving ${fmtUsd(deposit)} USDC and opening the hedge don't fit one transaction: approve the deposit first, then the hedge.`, { needDepositUsd: deposit, separate: true });

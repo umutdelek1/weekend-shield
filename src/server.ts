@@ -14,7 +14,7 @@ import {
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
 import { getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
 import { runDoctor } from "./doctor.js";
-import { buildUnsignedTx, type Rpc } from "./tx.js";
+import { buildUnsignedTx, isComputeBudgetIx, type Rpc } from "./tx.js";
 
 export interface Deps {
   cfg: Config;
@@ -132,7 +132,9 @@ export const handlers = (d: Deps) => {
     const pre = deposit > 0 ? await d.phoenix.buildCollateralIxs({ owner: h.owner, usd: deposit, direction: "deposit" }) : [];
     let built: { tx: string; size: number };
     try {
-      built = await buildUnsignedTx(d.rpc, [...pre, ...ixs], address(h.owner));
+      // one compute-budget set per transaction: keep the order's (higher) limit, drop the deposit's
+      const preNoBudget = ixs.some(isComputeBudgetIx) ? pre.filter((ix) => !isComputeBudgetIx(ix)) : pre;
+      built = await buildUnsignedTx(d.rpc, [...preNoBudget, ...ixs], address(h.owner));
     } catch (e) {
       // Deposit + order may not fit one transaction: ask the UI to deposit first (two approvals).
       if (pre.length && e instanceof Error && /bytes/.test(e.message)) {

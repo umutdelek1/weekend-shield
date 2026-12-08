@@ -14,6 +14,27 @@ import {
 } from "@solana/kit";
 
 export type Ix = { programAddress: Address; accounts?: readonly unknown[]; data?: unknown };
+
+export const COMPUTE_BUDGET_PROGRAM = "ComputeBudget111111111111111111111111111111" as Address;
+export const isComputeBudgetIx = (ix: Ix): boolean => ix.programAddress === COMPUTE_BUDGET_PROGRAM;
+
+/**
+ * SetComputeUnitLimit (+ optional SetComputeUnitPrice). Verified live Dec 8 2026: a Phoenix market order needs
+ * ~0.75M CU, so a transaction without a limit fails at the 200k default ("exceeded CUs meter").
+ */
+export const computeBudgetIxs = (units = 1_000_000, microLamportsPerCu = 20_000): Ix[] => {
+  const limit = new Uint8Array(5);
+  limit[0] = 2;
+  new DataView(limit.buffer).setUint32(1, units, true);
+  const out: Ix[] = [{ programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data: limit }];
+  if (microLamportsPerCu > 0) {
+    const price = new Uint8Array(9);
+    price[0] = 3;
+    new DataView(price.buffer).setBigUint64(1, BigInt(microLamportsPerCu), true);
+    out.push({ programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data: price });
+  }
+  return out;
+};
 export type Rpc = ReturnType<typeof createSolanaRpc>;
 export const MAX_TX_BYTES = 1232;
 
