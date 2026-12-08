@@ -47223,21 +47223,34 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
   let sampleMode = false;
   if (!owner && opts.sample) {
     await step("sample trader", async () => {
-      const fills = await client.api.trades().getMarketFills(resolved[probe] ?? probe, { limit: 25 });
-      for (const f of fills.data.slice(0, 15)) {
-        const sig = f.transactionSignature;
-        if (!sig) continue;
-        const tx = await rpcCall(cfg.rpcUrl, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
-        const payer = tx?.transaction?.message?.accountKeys?.[0];
-        if (!payer) continue;
-        const t = await gw.getTrader(payer);
-        if (!(t.exists && t.availableCollateralUsd >= 6)) continue;
-        if (!owner) owner = payer;
-        if (t.positions.some((p) => p.symbol === (resolved[probe] ?? probe) && p.baseUnits < 0)) {
-          owner = payer;
-          break;
+      const wanted = new Set(Object.values(resolved));
+      const seen = /* @__PURE__ */ new Set();
+      let fallback = "";
+      let crossShort = "";
+      const t0 = Date.now();
+      outer: for (const sym of cfg.allowedSymbols.map((x) => resolved[x]).filter(Boolean)) {
+        const fills = await client.api.trades().getMarketFills(sym, { limit: 25 }).catch(() => ({ data: [] }));
+        for (const f of fills.data.slice(0, 12)) {
+          if (Date.now() - t0 > 35e3 || seen.size >= 30) break outer;
+          const sig = f.transactionSignature;
+          if (!sig) continue;
+          const tx = await rpcCall(cfg.rpcUrl, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
+          const payer = tx?.transaction?.message?.accountKeys?.[0];
+          if (!payer || seen.has(payer)) continue;
+          seen.add(payer);
+          const t = await gw.getTrader(payer).catch(() => null);
+          if (!t?.exists || t.availableCollateralUsd < 6) continue;
+          fallback ||= payer;
+          const shorts = t.positions.filter((p) => wanted.has(p.symbol) && p.baseUnits < 0);
+          if (shorts.some((p) => p.subaccountIndex > 0)) {
+            owner = payer;
+            break outer;
+          }
+          if (shorts.length) crossShort ||= payer;
         }
       }
+      owner ||= crossShort || fallback;
+      out(`      searched ${seen.size} recent traders`);
       if (!owner) return warn("sample trader", "no recent trader with free collateral found; pass your own wallet instead");
       sampleMode = true;
       ok("sample trader", `using a recently active Phoenix trader ${owner.slice(0, 4)}\u2026${owner.slice(-4)} (public address, simulation only)`);
@@ -47278,16 +47291,19 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         ${(sim.value.logs ?? []).slice(-8).join("\n        ")}`);
       });
       await step("SIMULATED close of an existing short (not signed, not sent)", async () => {
-        const m = await gw.getMarket(probe);
         const t = await gw.getTrader(owner);
-        const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
-        if (!pos) return ok("SIMULATED close", `no open ${m.symbol} short on this account; skipped`);
+        const syms = new Set(Object.values(resolved));
+        const pos = t.positions.filter((p) => syms.has(p.symbol) && p.baseUnits < 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
+        if (!pos) return ok("SIMULATED close", "no open short on an allow-listed market on this account; skipped");
+        const base = Object.keys(resolved).find((k) => resolved[k] === pos.symbol) ?? pos.symbol;
+        const m = await gw.getMarket(base);
         const ixs = await gw.buildUnwindIxs({ owner, market: m, position: pos, limitPrice: m.markPrice * (1 + cfg.slippageBps / 1e4) });
         const { tx, size } = await buildUnsignedTx(rpc, ixs, address(owner));
         const sim = await rpcCall(cfg.rpcUrl, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
-        if (sim.value.err === null) ok("SIMULATED close", `${m.symbol} short ${pos.baseUnits} (subaccount ${pos.subaccountIndex}): ${ixs.length} ixs, ${size} bytes, ${sim.value.unitsConsumed ?? "?"} CU \u2014 would succeed`);
-        else fail("SIMULATED close", `${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)}
-        ${(sim.value.logs ?? []).slice(-10).join("\n        ")}`);
+        const kind = pos.subaccountIndex > 0 ? "ISOLATED (close + margin sweep to parent)" : "cross";
+        if (sim.value.err === null) ok("SIMULATED close", `${m.symbol} short ${pos.baseUnits}, ${kind}, subaccount ${pos.subaccountIndex}: ${ixs.length} ixs, ${size} bytes, ${sim.value.unitsConsumed ?? "?"} CU \u2014 would succeed`);
+        else fail("SIMULATED close", `${m.symbol} ${kind}: ${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)}
+        ${(sim.value.logs ?? []).slice(-12).join("\n        ")}`);
       });
       await step("SIMULATED $10 hedge (not signed, not sent)", async () => {
         const m = await gw.getMarket(probe);
