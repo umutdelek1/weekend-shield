@@ -45,7 +45,7 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
 
 ## F. İsteğe bağlı (vakit kalırsa)
 - [ ] 🤖 6–8 slaytlık kısa sunum: problem → çözüm → ekranlar → neden Solana → güvenlik önlemleri → yol haritası
-- [ ] 🤖 Kapatılan **izole** hedge'in teminatının ana hesaba (subaccount 0) döndüğünü doğrula (`AGENTS.md` §6, ilk madde)
+- [ ] 🤖 İlk gerçek kapatmadan sonra serbest teminatın arttığına bak (simülasyonla zaten doğrulandı, `AGENTS.md` §6)
 - [ ] 🤖 README'ye gerçek ekran görüntüleri ekle (canlı testten sonra; `docs/*-sample-data.png` örnek veridir)
 
 ## Saat planı
