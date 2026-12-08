@@ -22,8 +22,17 @@ A single page, opened in Solflare's in-app browser, that turns "protect my share
 - Sub-second, sub-cent transactions make a "hedge for one weekend" economically sensible at $20–$2,000 sizes.
 
 ## Screenshots
-UI rendered with **sample data** (live data needs a mainnet run, see `npm run doctor`):
-`docs/screen-main-sample-data.png` · `docs/screen-receipt-sample-data.png`
+Live site, live Phoenix data, Dec 8 2026 (mobile, 390 px wide):
+
+| Hero + countdown | Holding card (suggested leverage, backtest) |
+|---|---|
+| <img src="docs/screen-hero-live.png" width="300"> | <img src="docs/screen-card-live.png" width="300"> |
+
+| A real xStocks wallet, checked read-only (`/?wallet=`) | Which xStock gaps the most? |
+|---|---|
+| <img src="docs/screen-wallet-risk-live.png" width="300"> | <img src="docs/screen-compare-live.png" width="300"> |
+
+The receipt page has no live example yet (no hedge has been closed with a real wallet): `docs/screen-receipt-sample-data.png` shows it with **sample data**. `docs/screen-main-sample-data.png` is an older sample-data render of the main page.
 
 ## How it works
 1. Open the page in the Solflare in-app browser and connect.
