@@ -53,6 +53,7 @@ $("#connect").onclick = async () => {
     owner = wallet.publicKey.toString();
     $("#who").textContent = `Connected: ${owner.slice(0, 4)}…${owner.slice(-4)}`;
     $("#connect").textContent = "Refresh";
+    $("#preview").hidden = true;
     await Promise.all([loadHoldings(), loadPositions(), loadReceipts()]);
   } catch (e) { log(`Connect failed: ${e.message}`); }
 };
@@ -73,13 +74,14 @@ async function loadHoldings() {
 async function renderHolding(el, h) {
   const m = await api(`/api/market?symbol=${h.phoenix}`);
   const price = m.xstockPrice ?? m.markPrice;
+  if (h.demoUsd && price > 0) h.amount = Math.round((h.demoUsd / price) * 1000) / 1000;
   const value = h.amount * price;
   const f = m.funding30d;
   const g = m.lastWeekendGap;
   el.innerHTML = `
-    <h2>${esc(h.xstock)} ${h.demo ? '<span class="tag">DEMO</span>' : ""}<span class="muted small"> · ${esc(h.name)}</span></h2>
+    <h2>${esc(h.xstock)} ${h.demo ? `<span class="tag">${h.demoUsd ? "PREVIEW" : "DEMO"}</span>` : ""}<span class="muted small"> · ${esc(h.name)}</span></h2>
     <div class="grid">
-      <div><span>You hold</span>${h.amount.toLocaleString()} (${usd(value)})</div>
+      <div><span>${h.demoUsd ? "Sample position" : "You hold"}</span>${h.amount.toLocaleString()} (${usd(value)})</div>
       <div><span>Phoenix perp</span>${esc(m.exchangeSymbol)} @ ${usd(m.markPrice)}</div>
       <div><span>Funding for a short, per $1k over one weekend (30d history)</span>${m.weekendCostPer1kUsd ? fundingWords(m.weekendCostPer1kUsd) : "n/a"}</div>
       <div><span>Last weekend gap</span>${g ? pct(g.gapPct) : "n/a"}</div>
@@ -93,7 +95,7 @@ async function renderHolding(el, h) {
     <label>Leverage: <b class="levV">2x</b></label>
     <input type="range" class="lev" min="1" max="${m.caps.maxLeverage}" step="0.5" value="2">
     <p class="small muted sizeTxt"></p>
-    ${h.demo ? '<p class="small muted">DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.</p>' : '<button class="preview">Reduce weekend risk</button>'}
+    ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>' : '<button class="preview">Reduce weekend risk</button>'}
     <div class="fund" hidden></div>
     <div class="confirm" hidden>
       <div class="summary"></div>
@@ -284,6 +286,32 @@ async function closeHedge(exchangeSymbol) {
     setTimeout(() => { loadPositions(); loadReceipts(); }, 4000);
   } catch (e) { log(`Close failed: ${e.message}`); }
 }
+
+// Wallet-free preview: real market data for a sample $1,000 position, hedging disabled.
+function preview(sym) {
+  const x = PREVIEW.find((p) => p.phoenix === sym) ?? PREVIEW[0];
+  document.querySelectorAll("#preview .chip").forEach((c) => c.classList.toggle("on", c.dataset.sym === x.phoenix));
+  const box = $("#holdings");
+  box.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `<h2>${esc(x.xstock)} <span class="tag">PREVIEW</span></h2><p class="muted small">Loading live ${esc(x.phoenix)} data…</p>`;
+  box.appendChild(el);
+  renderHolding(el, { ...x, amount: 0, demo: true, demoUsd: 1000 }).catch((e) => { el.querySelector("p").textContent = `Market data unavailable: ${e.message}`; });
+}
+const PREVIEW = [
+  { xstock: "NVDAx", phoenix: "NVDA", name: "NVIDIA" }, { xstock: "TSLAx", phoenix: "TSLA", name: "Tesla" },
+  { xstock: "AAPLx", phoenix: "AAPL", name: "Apple" }, { xstock: "SPYx", phoenix: "SPY", name: "S&P 500 ETF" },
+  { xstock: "QQQx", phoenix: "QQQ", name: "Nasdaq-100 ETF" }, { xstock: "GOOGLx", phoenix: "GOOGL", name: "Alphabet" },
+];
+$("#preview .chips").innerHTML = PREVIEW.map((p) => `<button class="chip" data-sym="${p.phoenix}">${p.xstock}</button>`).join("");
+document.querySelectorAll("#preview .chip").forEach((c) => (c.onclick = () => preview(c.dataset.sym)));
+{
+  const here = encodeURIComponent(location.origin);
+  $("#openSolflare").href = `https://solflare.com/ul/v1/browse/${here}?ref=${here}`;
+}
+// Desktop / no injected wallet (e.g. a judge opening the link): show the preview right away.
+if (!pickProvider()) preview("NVDA");
 
 api("/api/config").then((c) => (cfg = c)).catch(() => {});
 

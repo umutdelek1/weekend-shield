@@ -38,3 +38,6 @@ svg.gaps .axis { stroke: var(--muted); stroke-width: .5; }
 .row button { width: auto; flex: none; padding: 11px 14px; }
 .fund { margin: 8px 0; }
 pre:empty { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+button.chip { width: auto; display: inline-block; margin: 0; padding: 7px 12px; font-size: .85rem; border-radius: 999px; background: transparent; color: var(--fg); border: 1px solid var(--muted); }
+button.chip.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
