@@ -6,11 +6,15 @@
 <title>Weekend Shield · Live check</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Geist+Mono:wght@400..700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..700&family=Vollkorn:ital,wght@0,500..800;1,500..700&display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main>
+<header class="topbar"><div class="topbarIn">
+  <a class="brand" href="/"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 54 12 51 40 32 60 13 40 10 12Z" fill="#e0b453"/><path d="M32 12 47 18 45 38 32 52 19 38 17 18Z" fill="#141310"/><rect x="22" y="30" width="6" height="12" rx="1" fill="#e8907e"/><rect x="30" y="24" width="6" height="8" rx="1" fill="#8cc79a"/><rect x="38" y="30" width="6" height="8" rx="1" fill="#e8907e"/></svg><span class="name">Weekend Shield</span></a><span class="chain">Live check</span>
+  <nav class="toplinks"><a href="/doctor.html">Live check</a><a href="https://github.com/umutdelek1/weekend-shield" target="_blank" rel="noopener">Code</a></nav>
+</div></header>
+<main class="narrow">
   <header>
     <h1>Live check</h1>
     <p class="sub small">Checks this deployment against Solana mainnet, Phoenix and Jupiter. With a wallet address it also <b>simulates</b> a $1 USDC deposit and a $10 hedge on-chain. Nothing is signed or sent, and no key is ever asked for.</p>
@@ -25,6 +29,5 @@
   <p class="small"><a href="/">← Weekend Shield</a></p>
 </main>
 <script type="module" src="/doctor.js"></script>
-<script src="/fx.js" defer></script>
 </body>
 </html>
