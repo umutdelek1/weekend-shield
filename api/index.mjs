@@ -47420,7 +47420,7 @@ var readBody = async (req) => {
     throw new ValidationError("invalid JSON");
   }
 };
-var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
 var handlers = (d) => {
   const allowed = (s2) => d.cfg.allowedSymbols.includes(s2.toUpperCase());
   const xstockFor = (phoenixSym) => d.cfg.xstocks.find((x) => x.phoenix.toUpperCase() === phoenixSym.toUpperCase());

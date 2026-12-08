@@ -67,7 +67,7 @@ const readBody = async (req: IncomingMessage): Promise<unknown> => {
   }
 };
 
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
 
 export const handlers = (d: Deps) => {
   const allowed = (s: string) => d.cfg.allowedSymbols.includes(s.toUpperCase());
