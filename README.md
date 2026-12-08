@@ -106,7 +106,11 @@ The hackathon asks: *could this be a real product that people will actually use?
 ---
 
 ## 4. Screenshots
-Live site, live Phoenix data, Dec 8 2026 (mobile, 390 px wide):
+Live site, live Phoenix data, Dec 8 2026. The page works on desktop (two columns: protect flow, then comparison and hedges) and on phones (one column, inside Solflare).
+
+<img src="docs/screen-desktop-live.png" width="820" alt="Weekend Shield on desktop">
+
+Mobile, 390 px wide:
 
 | Hero + countdown | Holding card (suggested leverage, backtest) |
 |---|---|
