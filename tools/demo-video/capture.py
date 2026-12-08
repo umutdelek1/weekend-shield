@@ -1,0 +1,27 @@
+from playwright.sync_api import sync_playwright
+import os
+os.makedirs("/home/claude/demo-video/stills", exist_ok=True)
+def scroll_to(pg, sel, offset=16):
+    pg.evaluate(f"(() => {{ const e=document.querySelector({sel!r}); window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - {offset}); }})()"); pg.wait_for_timeout(250)
+def shot(pg, name): pg.screenshot(path=f"/home/claude/demo-video/stills/{name}.jpg", type="jpeg", quality=92)
+def setv(pg, sel, v): pg.evaluate(f"(() => {{ const l=document.querySelector({sel!r}); l.value='{v}'; l.dispatchEvent(new Event('input')); }})()"); pg.wait_for_timeout(250)
+with sync_playwright() as p:
+    b = p.chromium.launch(); pg = b.new_page(viewport={"width": 430, "height": 860}, device_scale_factor=2)
+    errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto("http://localhost:8833/"); pg.wait_for_timeout(2200)
+    shot(pg, "s3_top")
+    scroll_to(pg, "#preview", 300); shot(pg, "s3b_chips")
+    scroll_to(pg, "#holdings .card"); shot(pg, "s4_card")
+    setv(pg, "#holdings .lev", 3); scroll_to(pg, "#holdings .stats", 60); shot(pg, "s5_stats_3x")
+    setv(pg, "#holdings .lev", 2); shot(pg, "s5_stats_2x")
+    pg.click("#holdings .quoteBtn"); pg.wait_for_timeout(600)
+    scroll_to(pg, "#holdings .quote", 200); shot(pg, "s6_quote")
+    pg.evaluate("window.scrollTo(0,0)"); pg.click("#preview .chip[data-sym=TSLA]"); pg.wait_for_timeout(1500)
+    setv(pg, "#holdings .ratio", 100); pg.click("#holdings .replayBtn"); pg.wait_for_timeout(700)
+    scroll_to(pg, "#holdings .card"); shot(pg, "s7_tsla_card")
+    scroll_to(pg, "#holdings .replay", 560); shot(pg, "s7_tsla_replay")
+    pg.goto("http://localhost:8833/doctor.html"); pg.wait_for_timeout(800)
+    pg.click("#run"); pg.wait_for_timeout(1200)
+    scroll_to(pg, "#sum", 200); shot(pg, "s8_doctor_a")
+    pg.evaluate("window.scrollTo(0, document.body.scrollHeight)"); pg.wait_for_timeout(300); shot(pg, "s8_doctor_b")
+    print("errors", errs); b.close()

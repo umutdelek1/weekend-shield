@@ -48,9 +48,10 @@ Görev: gerçek kullanıcı geri bildirimini topla ve dürüstçe yaz.
 3) Yanıt gelmezse o bölümün placeholder satırlarını SİL. Uydurma alıntı veya sayı yazma. commit + push.
 ```
 
-## D · Video
+## D · Video (taslak hazır: docs/demo.mp4)
 ```
-Görev: VIDEO_SCRIPT.md'ye göre çekim listesini hazırla.
+Görev: docs/demo.mp4 hazır (tools/demo-video/ ile yeniden üretilebilir). Umut bir değişiklik isterse compose.py içindeki sahne metinlerini değiştir ve şu sırayla yeniden üret: node tools/demo-video/replay-server.mjs & → python3 capture.py → python3 compose.py → ffmpeg (VIDEO_SCRIPT.md sonu). Değişiklik istenmezse sadece aşağıdaki 2. ve 3. maddeleri yap.
+Eski görev (gerekirse): VIDEO_SCRIPT.md'ye göre çekim listesini hazırla.
 1) VIDEO_SCRIPT.md'yi oku. Canlı siteye bakarak (https://weekend-shield.vercel.app, cüzdansız önizleme TSLAx/NVDAx kartları) her sahne için "ekranda tam olarak neye dokunacağım" listesini çıkar.
 2) Gerçek veriden 1 güçlü örnek seç (ör. /api/market?symbol=TSLA → lastWeekendGap). Seslendirmede "according to Phoenix perp data" diye geçsin. Rakamı o anki API çıktısından al, uydurma.
 3) Toplam ≤ 3 dk. Seslendirme metnini son haliyle VIDEO_SCRIPT.md'ye yaz, commit + push.

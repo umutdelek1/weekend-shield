@@ -30,12 +30,13 @@ Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek
   - Örnek mesaj: "I built a one-tap weekend hedge for xStocks holders (Phoenix perp, signed in Solflare). Would you use it before earnings? What would stop you?"
 - [ ] 🤖 Gelen **gerçek** yanıtları (izin alarak, isim olmadan) `SUBMISSION.md` → "Traction / validation" altına yaz. Yanıt gelmezse o bölümü sil: uydurma alıntı yok.
 
-## D. Video (~45 dk) — `VIDEO_SCRIPT.md`
-- [ ] 👤 Telefon ekran kaydı: sahne 1–6 (bakiye, geri sayım, 8 hafta sonu grafiği, hedge + imza, takvim, kapatma + makbuz)
-- [ ] 👤 İngilizce seslendirme (metin hazır) ya da altyazı
-- [ ] 🤝 Kurgu (CapCut/Clipchamp), ≤ 3 dk. YouTube'a "Liste dışı" yükle
-- [ ] 🤖 Video linkini `SUBMISSION.md` → `<VIDEO_URL>` yerine yaz
-- Kural: bakiyeler bulanıklaştırılabilir; seed/özel bilgi asla görünmez; örnek veri gerçekmiş gibi gösterilmez.
+## D. Video (~15 dk) — HAZIR: `docs/demo.mp4`
+Claude 79 saniyelik bir demo hazırladı (1080p, İngilizce altyazılı, sessiz). Sitenin gerçek arayüzü, 8 Aralık 13:56 UTC'de alınmış canlı Phoenix verileriyle çekildi. Mainnet kontrol raporu da içinde.
+- [ ] 👤 `docs/demo.mp4`'ü izle. Beğenmezsen T3'e değiştirtilebilir (`tools/demo-video/`, `compose.py` metinleri).
+- [ ] 👤 (İsteğe bağlı ama güçlü) Canlı hedge yaptıysan telefonda 15–20 sn ekran kaydı: imza → "Hedge confirmed" → Close → makbuz. 6. sahneden sonra ekle (CapCut/Clipchamp) ya da videonun sonuna koy.
+- [ ] 👤 (İsteğe bağlı) `VIDEO_SCRIPT.md`'deki metinle İngilizce seslendirme ekle.
+- [ ] 👤 YouTube'a "Liste dışı" yükle → linki T3'e ver
+- [ ] 🤖 Linki `SUBMISSION.md` → `<VIDEO_URL>` yerine yaz, commit + push
 
 ## E. Teslim (~20 dk, en geç 21:00)
 - [ ] 🤖 `SUBMISSION.md`'de `<…>` kalmadığını kontrol et; her cümle doğru mu bak
