@@ -12,9 +12,9 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 | Area | Status |
 |---|---|
 | Live app | **https://weekend-shield.vercel.app** (Vercel project `weekend-shield`, team `umut-28c4`, auto-deploys every push to `main`) |
-| Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **47/47 pass** |
+| Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **50/50 pass**. **Always `git pull` first** (Claude also pushed to `main` on Dec 8) |
 | Live verification (mainnet, via `/api/doctor?sample=1`) | **0 FAIL.** RPC, the six mints, Phoenix markets (`NVDA`, `TSLA`, … plain symbols, status `active`), funding (1h, timestamps in s, positive = longs pay shorts), candles (ms, mark fields, 8/8 weekends), trader snapshot, position history. **On-chain simulations with a real Phoenix account:** $10 isolated hedge ✅ would succeed (~0.75M CU, 670 B); reduce-only close ✅ would succeed (~0.36M CU); $1 deposit builds and runs up to the balance check (the sample wallet had no USDC) |
-| Bugs found by live checks and fixed | (1) snapshot positions come as signed `basePositionLots`, not `basePositionUnits`; (2) the close tx needed a compute-budget ix (200k default too low); (3) isolated orders need `allowCrossAndIsolatedForAsset` when a cross position exists |
+| Bugs found by live checks and fixed | (1) snapshot positions come as signed `basePositionLots`, not `basePositionUnits`; (2) the close tx needed a compute-budget ix (200k default too low); (3) isolated orders need `allowCrossAndIsolatedForAsset` when a cross position exists; (4) `api.mainnet-beta` returns 429 to Vercel IPs, so `rpcCall` now falls back RPC_URL → RPC_FALLBACKS → publicnode → mainnet-beta; (5) the Phoenix API can return 429, so calls go through `withRetry` (3 tries, backoff) |
 | Not yet done by a human | A real **signed** hedge and close with the owner's wallet, then the receipt, the video and the submission |
 | xStock mints | Verified on chain (Token-2022), Jupiter prices OK (GOOGLx has no Jupiter price; the mark price is used as fallback) |
 | UI | Checked with Playwright and sample data (`docs/*.png` = **sample data, not real results**) |
@@ -72,8 +72,9 @@ test/           vitest: core.test.ts, server.test.ts
 - `ixs.buildPlaceMarketOrder` (ReduceOnly packet), `ixs.buildTransferCollateralChildToParent`, `ixs.buildDepositIxs` / `buildWithdrawIxs`
 
 ## 6. Remaining uncertainties (`grep -rn "TODO(live)" src`)
-- The child→parent margin sweep after closing an **isolated** hedge has not been simulated yet (only cross-account closes were). Verify on the first real close: the margin should return to subaccount 0.
+- The child→parent margin sweep after closing an **isolated** hedge has not been simulated yet: the doctor's sample-trader search found only accounts with cross shorts, and their closes simulated fine. Verify on the first real close: the margin should return to subaccount 0.
 - Deposit + hedge never fit one transaction (746 B + 670 B > 1232 B). The UI therefore always uses two approvals; this is expected.
+- Optional: set a private `RPC_URL` (e.g. a free Helius key) as a Vercel env var for more headroom (Vercel → Project → Settings → Environment Variables, then redeploy).
 - Mark price is approximated by the orderbook mid.
 - `ASSUMED_MMR = 0.05` is used for the liquidation-distance estimate; the SDK's `estimatedLiquidationPriceUsd` overrides it when present.
 - Real data point: Phoenix's NVDA perp reopened about **+33.7%** above Friday's close on Mon Nov 23 2026. A 3x short would have been liquidated, a 2x short would not. The app reports this from Phoenix candles; do not present it as the NVDA stock's move without checking.
@@ -88,7 +89,7 @@ test/           vitest: core.test.ts, server.test.ts
 ## 8. Commands
 ```bash
 npm install
-npm test                    # vitest, 47 tests
+npm test                    # vitest, 50 tests
 npx tsc --noEmit -p .       # typecheck
 npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
 npm start                   # http://localhost:8787  (env: see .env.example)
