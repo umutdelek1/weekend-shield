@@ -2,6 +2,8 @@
 
 *(Formerly "Weekend Shield". Live at weekender-sol.vercel.app; the old weekend-shield.vercel.app address and the repository name still work.)*
 
+**Videos:** [Pitch (2:22)](https://youtu.be/kOjMvl7HyRU) · [Technical walkthrough (2:14)](https://youtu.be/oF6ncw4Vdvo)
+
 **One-tap weekend and earnings-gap protection for people who hold tokenized US stocks (xStocks) on Solana. It opens a small isolated short on the matching Phoenix Perpetuals equity perp, and you sign it in Solflare.**
 
 | | |

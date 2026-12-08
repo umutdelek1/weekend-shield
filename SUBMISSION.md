@@ -13,8 +13,8 @@ One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix p
 - Live app: https://weekender-sol.vercel.app (any browser shows a live preview without a wallet; open in Solflare to hedge)
 - Live self-check against mainnet: https://weekender-sol.vercel.app/doctor.html
 - Code: https://github.com/umutdelek1/weekend-shield
-- Demo video: <VIDEO_URL>
-- Live protection receipt: <RECEIPT_URL> *(only if you ran a live hedge)*
+- Pitch video: https://youtu.be/kOjMvl7HyRU
+- Technical walkthrough: https://youtu.be/oF6ncw4Vdvo
 
 ---
 
