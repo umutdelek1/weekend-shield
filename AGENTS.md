@@ -12,9 +12,9 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
 | Area | Status |
 |---|---|
 | Live app | **https://weekend-shield.vercel.app** (Vercel project `weekend-shield`, team `umut-28c4`, auto-deploys every push to `main`) |
-| Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **54/54 pass**. **Always `git pull` first** (Claude also pushed to `main` on Dec 8) |
+| Code | `npx tsc --noEmit -p .` clean. `npx vitest run`: **55/55 pass**. **Always `git pull` first** (Claude also pushed to `main` on Dec 8) |
 | Live verification (mainnet, via `/api/doctor?sample=1`) | **0 FAIL.** RPC, the six mints, Phoenix markets (`NVDA`, `TSLA`, … plain symbols, status `active`), funding (1h, timestamps in s, positive = longs pay shorts), candles (ms, mark fields, 8/8 weekends), trader snapshot, position history. **On-chain simulations with a real Phoenix account:** $10 isolated hedge ✅ would succeed (~0.75M CU, 670 B); reduce-only close ✅ would succeed (cross ~0.36M CU; **isolated close + margin sweep ✅**); $1 deposit builds and runs up to the balance check (the sample wallet had no USDC) |
-| Hardening (Dec 8 pm) | Wallet-free live preview with a quote button (no tx); Phantom/Backpack provider detection; market data cached (15 s in memory + Vercel edge `s-maxage`); UI waits for on-chain confirmation (`/api/status`); security headers (frame-ancestors none etc., deliberately no script-src so wallet injection keeps working) |
+| Hardening (Dec 8 pm) | Wallet-free live preview with a quote button (no tx); Phantom/Backpack provider detection; OG image + favicon; weekday close nudge (only for hedges opened before the last Monday open, via position history `openedAt`); wide-basis (>2%) warning; plain-language wallet/chain errors; share receipt on X; market data cached (15 s in memory + Vercel edge `s-maxage`); UI waits for on-chain confirmation (`/api/status`); security headers (frame-ancestors none etc., deliberately no script-src so wallet injection keeps working) |
 | Bugs found by live checks and fixed | (1) snapshot positions come as signed `basePositionLots`, not `basePositionUnits`; (2) the close tx needed a compute-budget ix (200k default too low); (3) isolated orders need `allowCrossAndIsolatedForAsset` when a cross position exists; (4) `api.mainnet-beta` returns 429 to Vercel IPs, so `rpcCall` now falls back RPC_URL → RPC_FALLBACKS → publicnode → mainnet-beta; (5) the Phoenix API can return 429, so calls go through `withRetry` (3 tries, backoff) |
 | Not yet done by a human | A real **signed** hedge and close with the owner's wallet, then the receipt, the video and the submission |
 | xStock mints | Verified on chain (Token-2022), Jupiter prices OK (GOOGLx has no Jupiter price; the mark price is used as fallback) |
@@ -90,7 +90,7 @@ test/           vitest: core.test.ts, server.test.ts
 ## 8. Commands
 ```bash
 npm install
-npm test                    # vitest, 54 tests
+npm test                    # vitest, 55 tests
 npx tsc --noEmit -p .       # typecheck
 npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
 npm start                   # http://localhost:8787  (env: see .env.example)
