@@ -11,7 +11,7 @@ cd C:\yol\weekend-shield
 npm install
 Copy-Item .env.example .env
 notepad .env        # RPC_URL = özel mainnet RPC (Helius ücretsiz plan yeterli). DEMO_MODE=1 kalsın.
-npm test            # 68 test geçmeli
+npm test            # 74 test geçmeli
 ```
 xStock mint adresleri **artık dolu** (`config\xstocks.json`, Solflare'in doğrulanmış token sayfalarından kontrol edildi).
 

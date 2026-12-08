@@ -230,7 +230,10 @@ export const recentMondayOpens = (now: number, n: number): number[] => {
 /** Gap for the weekend that ends at `reopenT` (a Monday US open). Bars must be sorted, <= 1h. */
 const gapEndingAt = (sorted: Bar[], reopenT: number): WeekendGap | null => {
   const monDay = reopenT - (reopenT % DAY);
-  const friCloseT = usCloseUtc(monDay - 3 * DAY);
+  // last session before the break (Thursday before Good Friday, early closes included)
+  let prev = monDay - DAY;
+  while (!isUsTradingDay(prev) && prev > monDay - 7 * DAY) prev -= DAY;
+  const friCloseT = usSessionCloseUtc(prev);
   let fri: Bar | undefined;
   let re: Bar | undefined;
   let hi = -Infinity;
@@ -254,15 +257,19 @@ const gapEndingAt = (sorted: Bar[], reopenT: number): WeekendGap | null => {
  * they reopen, so a Sunday-evening reading would miss the snap. Uses mark prices when present.
  * (US market holidays are not modelled: on a holiday Monday the "open" is the perp's internal price.)
  */
-export const lastWeekendGap = (bars: Bar[], now = Date.now()): WeekendGap | null => {
-  const sorted = [...bars].sort((a, b) => a.time - b.time);
-  return gapEndingAt(sorted, recentMondayOpens(now, 1)[0]!);
+export const lastWeekendGap = (bars: Bar[], now = Date.now()): WeekendGap | null => weekendGaps(bars, now, 1)[0] ?? null;
+
+/** A Monday open on a market holiday (MLK, Presidents, Memorial, Labor Day...) moves to the next trading day's open. */
+const reopenAfter = (mondayOpen: number): number => {
+  let d = mondayOpen - (mondayOpen % DAY);
+  while (!isUsTradingDay(d) && d < mondayOpen + 7 * DAY) d += DAY;
+  return usOpenUtc(d);
 };
 
 /** The last `n` weekends, most recent first; weekends without data are skipped. */
 export const weekendGaps = (bars: Bar[], now = Date.now(), n = 8): WeekendGap[] => {
   const sorted = [...bars].sort((a, b) => a.time - b.time);
-  return recentMondayOpens(now, n).map((t) => gapEndingAt(sorted, t)).filter((g): g is WeekendGap => g !== null);
+  return recentMondayOpens(now, n).map((t) => reopenAfter(t)).filter((t) => t <= now).map((t) => gapEndingAt(sorted, t)).filter((g): g is WeekendGap => g !== null);
 };
 
 export interface GapStats {
@@ -498,7 +505,8 @@ const icsTime = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").
 
 /** Calendar reminder for the next Monday US open (+15 min): "unwind your hedge". RFC 5545, CRLF line endings. */
 export const icsReminder = (symbol: string, now = Date.now(), url = ""): { ics: string; at: number } => {
-  const at = recentMondayOpens(now + 7 * DAY, 1)[0]! + 15 * 60_000;
+  // the reopen after the current/next break: Tuesday after a Monday holiday, Monday after Christmas, ...
+  const at = nextMarketBreak(now).reopenAt + 15 * 60_000;
   const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
@@ -687,4 +695,70 @@ export const portfolioRisk = (items: PortfolioItem[], o: { ratio: number; levera
     leverage: o.leverage,
     items: perItem.sort((a, b) => a.worstLossUsd - b.worstLossUsd),
   };
+};
+
+// ---------------------------------------------------------------- US market calendar (holidays, long weekends)
+
+/** NYSE full closures, from the NYSE Group holiday calendar (2025–2027). Dates are New York calendar days. */
+export const US_MARKET_HOLIDAYS: Record<string, string> = {
+  "2025-01-01": "New Year's Day", "2025-01-09": "National Day of Mourning", "2025-01-20": "Martin Luther King Jr. Day",
+  "2025-02-17": "Washington's Birthday", "2025-04-18": "Good Friday", "2025-05-26": "Memorial Day", "2025-06-19": "Juneteenth",
+  "2025-07-04": "Independence Day", "2025-09-01": "Labor Day", "2025-11-27": "Thanksgiving", "2025-12-25": "Christmas",
+  "2026-01-01": "New Year's Day", "2026-01-19": "Martin Luther King Jr. Day", "2026-02-16": "Washington's Birthday",
+  "2026-04-03": "Good Friday", "2026-05-25": "Memorial Day", "2026-06-19": "Juneteenth", "2026-07-03": "Independence Day",
+  "2026-09-07": "Labor Day", "2026-11-26": "Thanksgiving", "2026-12-25": "Christmas",
+  "2027-01-01": "New Year's Day", "2027-01-18": "Martin Luther King Jr. Day", "2027-02-15": "Washington's Birthday",
+  "2027-03-26": "Good Friday", "2027-05-31": "Memorial Day", "2027-06-18": "Juneteenth", "2027-07-05": "Independence Day",
+  "2027-09-06": "Labor Day", "2027-11-25": "Thanksgiving", "2027-12-24": "Christmas",
+};
+/** NYSE early closes at 13:00 ET. */
+export const US_EARLY_CLOSES = new Set(["2025-07-03", "2025-11-28", "2025-12-24", "2026-11-27", "2026-12-24", "2027-11-26"]);
+
+const ymd = (dayStartUtc: number) => new Date(dayStartUtc).toISOString().slice(0, 10);
+export const isUsTradingDay = (dayStartUtc: number): boolean => {
+  const wd = new Date(dayStartUtc).getUTCDay();
+  return wd !== 0 && wd !== 6 && !(ymd(dayStartUtc) in US_MARKET_HOLIDAYS);
+};
+/** Session close in UTC for a trading day, early closes (13:00 ET) included. */
+export const usSessionCloseUtc = (dayStartUtc: number): number =>
+  US_EARLY_CLOSES.has(ymd(dayStartUtc)) ? dayStartUtc + (isUsDst(dayStartUtc + 12 * HOUR) ? 17 : 18) * HOUR : usCloseUtc(dayStartUtc);
+
+export interface MarketBreak {
+  /** last US session close before the break */
+  closeAt: number;
+  /** first US session open after it: when the gap prints */
+  reopenAt: number;
+  hours: number;
+  /** holidays inside the break, e.g. ["Christmas"]; empty for a plain weekend */
+  holidays: string[];
+  earlyClose: boolean;
+  /** true while US markets are closed for this break */
+  active: boolean;
+  /** "long weekend" when longer than a normal Fri->Mon weekend */
+  long: boolean;
+}
+
+/**
+ * The current or next US market break that spans at least one non-trading day (a weekend or a holiday):
+ * xStocks keep trading through it, the shares don't, and the whole move prints at `reopenAt`.
+ */
+export const nextMarketBreak = (now = Date.now()): MarketBreak => {
+  const today = now - (now % DAY);
+  for (let d = today - 7 * DAY; d < today + 40 * DAY; d += DAY) {
+    if (!isUsTradingDay(d)) continue;
+    let n = d + DAY;
+    while (!isUsTradingDay(n)) n += DAY;
+    if (n - d === DAY) continue; // ordinary overnight
+    const closeAt = usSessionCloseUtc(d);
+    const reopenAt = usOpenUtc(n);
+    if (reopenAt <= now) continue;
+    const holidays: string[] = [];
+    for (let x = d + DAY; x < n; x += DAY) { const h = US_MARKET_HOLIDAYS[ymd(x)]; if (h && !holidays.includes(h)) holidays.push(h); }
+    const hours = (reopenAt - closeAt) / HOUR;
+    return { closeAt, reopenAt, hours, holidays, earlyClose: US_EARLY_CLOSES.has(ymd(d)), active: now >= closeAt, long: hours > 70 };
+  }
+  // calendar exhausted: fall back to the plain weekend rule
+  const reopenAt = recentMondayOpens(now + 7 * DAY, 1)[0]!;
+  const closeAt = usCloseUtc(reopenAt - (reopenAt % DAY) - 3 * DAY);
+  return { closeAt, reopenAt, hours: (reopenAt - closeAt) / HOUR, holidays: [], earlyClose: false, active: now >= closeAt, long: false };
 };

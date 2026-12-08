@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   demoHolding, fundingCostRange, fundingStats, hedgeNotional, lastWeekendGap, matchHoldings, replayWeekend,
   sizeHedge, validateHedge, ValidationError, type Bar,
-  isUsDst, recentMondayOpens, usCloseUtc, weekendGaps, gapStats, weekendsCovered, toReceipt, icsReminder,
-} from "../src/core.js";
+  isUsDst, recentMondayOpens, usCloseUtc, weekendGaps, gapStats, weekendsCovered, toReceipt, icsReminder, usSessionCloseUtc, nextMarketBreak, isUsTradingDay } from "../src/core.js";
 import { parseTrader } from "../src/phoenix.js";
 import { loadConfig } from "../src/config.js";
 
@@ -176,7 +175,8 @@ describe("multi-weekend stats (DST aware)", () => {
     const now = Date.UTC(2026, 11, 8, 12);
     for (const [k, mon] of recentMondayOpens(now, 3).entries()) {
       const monDay = mon - (mon % 86_400_000);
-      const fri = usCloseUtc(monDay - 3 * 86_400_000);
+      // Nov 27 2026 (day after Thanksgiving) closed early at 13:00 ET: use the real session close
+      const fri = usSessionCloseUtc(monDay - 3 * 86_400_000);
       bars.push({ time: fri - 3_600_000, open: 100, close: 100 });
       bars.push({ time: fri + 24 * 3_600_000, open: 100, close: 100, high: k === 1 ? 140 : 101 });
       bars.push({ time: mon, open: [95, 110, 102][k]!, close: 100 });
@@ -295,5 +295,38 @@ describe("earnings close reminder", () => {
     const r = icsEarningsClose("NVDA", { date: "2027-02-24", time: "amc" }, Date.UTC(2026, 11, 8));
     expect(new Date(r.at).toISOString()).toBe("2027-02-25T14:45:00.000Z");
     expect(r.ics).toContain("SUMMARY:Weekend Shield: NVDA earnings gap has printed");
+  });
+});
+
+describe("US market calendar", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  it("knows the Christmas 2026 long weekend: early close Thu Dec 24, reopen Mon Dec 28", () => {
+    const b = nextMarketBreak(Date.UTC(2026, 11, 22, 12));
+    expect(iso(b.closeAt)).toBe("2026-12-24T18:00:00.000Z"); // 13:00 ET
+    expect(iso(b.reopenAt)).toBe("2026-12-28T14:30:00.000Z");
+    expect(b.holidays).toEqual(["Christmas"]);
+    expect(b.earlyClose).toBe(true);
+    expect(b.long).toBe(true);
+    expect(b.active).toBe(false);
+  });
+  it("plain weekend this week, and active during the break", () => {
+    const b = nextMarketBreak(Date.UTC(2026, 11, 8, 12));
+    expect(iso(b.closeAt)).toBe("2026-12-11T21:00:00.000Z");
+    expect(iso(b.reopenAt)).toBe("2026-12-14T14:30:00.000Z");
+    expect(b.holidays).toEqual([]);
+    expect(b.long).toBe(false);
+    expect(nextMarketBreak(Date.UTC(2026, 11, 12, 12)).active).toBe(true);
+  });
+  it("New Year 2027 (Friday) and MLK Day (Monday) breaks", () => {
+    const ny = nextMarketBreak(Date.UTC(2026, 11, 29, 12));
+    expect(iso(ny.closeAt)).toBe("2026-12-31T21:00:00.000Z");
+    expect(iso(ny.reopenAt)).toBe("2027-01-04T14:30:00.000Z");
+    expect(ny.holidays).toEqual(["New Year's Day"]);
+    const mlk = nextMarketBreak(Date.UTC(2027, 0, 13, 12));
+    expect(iso(mlk.reopenAt)).toBe("2027-01-19T14:30:00.000Z"); // Tuesday
+    expect(isUsTradingDay(Date.UTC(2027, 0, 18))).toBe(false);
+  });
+  it("the Monday reminder moves to Tuesday after a Monday holiday", () => {
+    expect(new Date(icsReminder("NVDA", Date.UTC(2027, 0, 13, 12)).at).toISOString()).toBe("2027-01-19T14:45:00.000Z");
   });
 });

@@ -40,6 +40,7 @@ UI rendered with **sample data** (live data needs a mainnet run, see `npm run do
 12. **Wallet weekend exposure**: one card on top sums every past weekend across all your xStocks (aligned by the reopen date): total value, the worst of the last 8 weekends in dollars, the same weekend with 50 % protected, and the USDC margin needed to protect it all.
 13. **Suggested leverage**: per holding, the highest leverage whose liquidation cushion the worst weekend high of the last 8 weekends used at most 60 % of. One tap applies it.
 14. **Check any wallet** (read-only): paste an address or share `/?wallet=<address>` to see that wallet's weekend exposure without connecting. Nothing can be signed in this view.
+16. **US market calendar (NYSE holidays and early closes, 2025–2027)**: the countdown, the Monday reminder and the weekend statistics follow the real session calendar. Christmas 2026: "US markets close Thu Dec 24 at 1:00 pm ET (early close) and stay shut 92 h until Mon Dec 28"; after a Monday holiday the reminder moves to Tuesday's open; Thanksgiving's half-day Friday is measured from its real 13:00 ET close.
 15. **Which xStock gaps the most?**: all supported xStocks side by side (average and worst weekend moves, short funding per $1k per weekend, suggested leverage).
 
 ## On-chain vs off-chain
@@ -55,7 +56,7 @@ The server holds **no keys**, never signs, and only builds unsigned transactions
 - Partial protection only: perp vs xStock basis, funding, fill slippage, and the perp can be liquidated in a very large up-move (you keep the xStock gain, but lose that margin).
 - Requires a Phoenix trader account (created once at phoenix.trade) and USDC in the wallet or in Phoenix.
 - Phoenix must list the equity perp. xStock mints in `config/xstocks.json` were checked against Solflare's verified token pages. With no matching holding, a read-only `DEMO` card is shown; hedging is disabled for it.
-- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (68 tests). **`/doctor.html` (or `npm run doctor -- <wallet>`) checks every external assumption against mainnet** (symbols, status strings, funding units/interval/sign, candle units, trader snapshot, position history) and **simulates the hedge, the close and a USDC deposit on-chain without signing or sending anything**. On Dec 8 it reported 0 failures; hedge and close "would succeed" with real Phoenix accounts.
+- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (74 tests). **`/doctor.html` (or `npm run doctor -- <wallet>`) checks every external assumption against mainnet** (symbols, status strings, funding units/interval/sign, candle units, trader snapshot, position history) and **simulates the hedge, the close and a USDC deposit on-chain without signing or sending anything**. On Dec 8 it reported 0 failures; hedge and close "would succeed" with real Phoenix accounts.
 - Availability follows the terms of Phoenix Perpetuals and xStocks; the page asks the user to confirm eligibility. Not investment advice.
 
 Built during Dec 1–8 2026 for the Solana Foundation "Perps and Prediction Markets" hackathon. The public repo was created on Dec 8, so its commit history starts that day.

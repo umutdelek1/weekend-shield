@@ -9,7 +9,7 @@ import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
   assertCoveredByHolding, avgFundingPctPerHour, icsEarningsClose, backtestWeekends, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
-  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd, suggestLeverage, portfolioRisk,
+  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd, suggestLeverage, portfolioRisk, nextMarketBreak,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
 import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx, txStatus } from "./solana.js";
@@ -229,13 +229,15 @@ export const handlers = (d: Deps) => {
   };
 
   const buildUnwind = async (body: unknown) => {
-    const b = (body ?? {}) as { owner?: unknown; symbol?: unknown };
+    const b = (body ?? {}) as { owner?: unknown; symbol?: unknown; subaccountIndex?: unknown };
     if (!isPubkey(b.owner)) throw new ValidationError("owner must be a Solana address");
     const sym = String(b.symbol ?? "").toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
     const m = await d.phoenix.getMarket(sym);
     const t = await d.phoenix.getTrader(b.owner);
-    const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).sort((a, b2) => b2.subaccountIndex - a.subaccountIndex)[0];
+    // the hedge the user tapped (by subaccount); otherwise the newest isolated one
+    const wanted = Number.isInteger(b.subaccountIndex) ? (b.subaccountIndex as number) : null;
+    const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0 && (wanted === null || p.subaccountIndex === wanted)).sort((a, b2) => b2.subaccountIndex - a.subaccountIndex)[0];
     if (!pos) throw new ValidationError(`No open ${m.symbol} short found`);
     const limitPrice = m.markPrice * (1 + d.cfg.slippageBps / 10_000);
     const ixs = await d.phoenix.buildUnwindIxs({ owner: b.owner, market: m, position: pos, limitPrice });
@@ -407,7 +409,7 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
         if (req.method === "POST" && !allow(ip(req))) return json(res, 429, { error: "Too many requests, wait a minute." });
         switch (route) {
           case "GET /api/config":
-            return json(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode });
+            return json(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode, marketBreak: nextMarketBreak() });
           case "GET /api/holdings": return json(res, 200, await h.holdings(q("owner")));
           case "GET /api/market": return json(res, 200, await h.market(q("symbol")), 15);
           case "GET /api/positions": return json(res, 200, await h.positions(q("owner")));

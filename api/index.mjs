@@ -5396,7 +5396,9 @@ var recentMondayOpens = (now, n) => {
 };
 var gapEndingAt = (sorted, reopenT) => {
   const monDay = reopenT - reopenT % DAY;
-  const friCloseT = usCloseUtc(monDay - 3 * DAY);
+  let prev = monDay - DAY;
+  while (!isUsTradingDay(prev) && prev > monDay - 7 * DAY) prev -= DAY;
+  const friCloseT = usSessionCloseUtc(prev);
   let fri;
   let re;
   let hi = -Infinity;
@@ -5412,13 +5414,15 @@ var gapEndingAt = (sorted, reopenT) => {
   const top = Math.max(hi, ro);
   return { fridayCloseTime: fri.time, fridayClose: fc, reopenTime: re.time, reopenOpen: ro, gapPct: (ro - fc) / fc * 100, maxUpPct: Number.isFinite(top) ? (top - fc) / fc * 100 : null };
 };
-var lastWeekendGap = (bars, now = Date.now()) => {
-  const sorted = [...bars].sort((a, b) => a.time - b.time);
-  return gapEndingAt(sorted, recentMondayOpens(now, 1)[0]);
+var lastWeekendGap = (bars, now = Date.now()) => weekendGaps(bars, now, 1)[0] ?? null;
+var reopenAfter = (mondayOpen) => {
+  let d = mondayOpen - mondayOpen % DAY;
+  while (!isUsTradingDay(d) && d < mondayOpen + 7 * DAY) d += DAY;
+  return usOpenUtc(d);
 };
 var weekendGaps = (bars, now = Date.now(), n = 8) => {
   const sorted = [...bars].sort((a, b) => a.time - b.time);
-  return recentMondayOpens(now, n).map((t) => gapEndingAt(sorted, t)).filter((g) => g !== null);
+  return recentMondayOpens(now, n).map((t) => reopenAfter(t)).filter((t) => t <= now).map((t) => gapEndingAt(sorted, t)).filter((g) => g !== null);
 };
 var gapStats = (gaps, leverages = [1, 2, 3]) => {
   if (!gaps.length) return null;
@@ -5547,7 +5551,7 @@ var toReceipt = (p, now = Date.now()) => {
 };
 var icsTime = (ms) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 var icsReminder = (symbol3, now = Date.now(), url2 = "") => {
-  const at = recentMondayOpens(now + 7 * DAY, 1)[0] + 15 * 6e4;
+  const at = nextMarketBreak(now).reopenAt + 15 * 6e4;
   const sym = symbol3.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
   const lines = [
     "BEGIN:VCALENDAR",
@@ -5572,7 +5576,7 @@ var icsReminder = (symbol3, now = Date.now(), url2 = "") => {
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
-var dayStart = (ymd) => Date.parse(`${ymd}T00:00:00Z`);
+var dayStart = (ymd2) => Date.parse(`${ymd2}T00:00:00Z`);
 var nextEarnings = (list, now = Date.now()) => {
   const ok = list.filter((e4) => /^\d{4}-\d{2}-\d{2}$/.test(e4?.date ?? "")).sort((a, b) => a.date.localeCompare(b.date));
   return ok.find((e4) => earningsWindow(e4).gapAt > now) ?? null;
@@ -5730,6 +5734,68 @@ var portfolioRisk = (items, o3) => {
     leverage: o3.leverage,
     items: perItem.sort((a, b) => a.worstLossUsd - b.worstLossUsd)
   };
+};
+var US_MARKET_HOLIDAYS = {
+  "2025-01-01": "New Year's Day",
+  "2025-01-09": "National Day of Mourning",
+  "2025-01-20": "Martin Luther King Jr. Day",
+  "2025-02-17": "Washington's Birthday",
+  "2025-04-18": "Good Friday",
+  "2025-05-26": "Memorial Day",
+  "2025-06-19": "Juneteenth",
+  "2025-07-04": "Independence Day",
+  "2025-09-01": "Labor Day",
+  "2025-11-27": "Thanksgiving",
+  "2025-12-25": "Christmas",
+  "2026-01-01": "New Year's Day",
+  "2026-01-19": "Martin Luther King Jr. Day",
+  "2026-02-16": "Washington's Birthday",
+  "2026-04-03": "Good Friday",
+  "2026-05-25": "Memorial Day",
+  "2026-06-19": "Juneteenth",
+  "2026-07-03": "Independence Day",
+  "2026-09-07": "Labor Day",
+  "2026-11-26": "Thanksgiving",
+  "2026-12-25": "Christmas",
+  "2027-01-01": "New Year's Day",
+  "2027-01-18": "Martin Luther King Jr. Day",
+  "2027-02-15": "Washington's Birthday",
+  "2027-03-26": "Good Friday",
+  "2027-05-31": "Memorial Day",
+  "2027-06-18": "Juneteenth",
+  "2027-07-05": "Independence Day",
+  "2027-09-06": "Labor Day",
+  "2027-11-25": "Thanksgiving",
+  "2027-12-24": "Christmas"
+};
+var US_EARLY_CLOSES = /* @__PURE__ */ new Set(["2025-07-03", "2025-11-28", "2025-12-24", "2026-11-27", "2026-12-24", "2027-11-26"]);
+var ymd = (dayStartUtc) => new Date(dayStartUtc).toISOString().slice(0, 10);
+var isUsTradingDay = (dayStartUtc) => {
+  const wd = new Date(dayStartUtc).getUTCDay();
+  return wd !== 0 && wd !== 6 && !(ymd(dayStartUtc) in US_MARKET_HOLIDAYS);
+};
+var usSessionCloseUtc = (dayStartUtc) => US_EARLY_CLOSES.has(ymd(dayStartUtc)) ? dayStartUtc + (isUsDst(dayStartUtc + 12 * HOUR) ? 17 : 18) * HOUR : usCloseUtc(dayStartUtc);
+var nextMarketBreak = (now = Date.now()) => {
+  const today = now - now % DAY;
+  for (let d = today - 7 * DAY; d < today + 40 * DAY; d += DAY) {
+    if (!isUsTradingDay(d)) continue;
+    let n = d + DAY;
+    while (!isUsTradingDay(n)) n += DAY;
+    if (n - d === DAY) continue;
+    const closeAt2 = usSessionCloseUtc(d);
+    const reopenAt2 = usOpenUtc(n);
+    if (reopenAt2 <= now) continue;
+    const holidays = [];
+    for (let x = d + DAY; x < n; x += DAY) {
+      const h = US_MARKET_HOLIDAYS[ymd(x)];
+      if (h && !holidays.includes(h)) holidays.push(h);
+    }
+    const hours = (reopenAt2 - closeAt2) / HOUR;
+    return { closeAt: closeAt2, reopenAt: reopenAt2, hours, holidays, earlyClose: US_EARLY_CLOSES.has(ymd(d)), active: now >= closeAt2, long: hours > 70 };
+  }
+  const reopenAt = recentMondayOpens(now + 7 * DAY, 1)[0];
+  const closeAt = usCloseUtc(reopenAt - reopenAt % DAY - 3 * DAY);
+  return { closeAt, reopenAt, hours: (reopenAt - closeAt) / HOUR, holidays: [], earlyClose: false, active: now >= closeAt, long: false };
 };
 
 // node_modules/zod/v4/classic/external.js
@@ -47688,7 +47754,8 @@ var handlers = (d) => {
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
     const m = await d.phoenix.getMarket(sym);
     const t = await d.phoenix.getTrader(b.owner);
-    const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0).sort((a, b2) => b2.subaccountIndex - a.subaccountIndex)[0];
+    const wanted = Number.isInteger(b.subaccountIndex) ? b.subaccountIndex : null;
+    const pos = t.positions.filter((p) => p.symbol === m.symbol && p.baseUnits < 0 && (wanted === null || p.subaccountIndex === wanted)).sort((a, b2) => b2.subaccountIndex - a.subaccountIndex)[0];
     if (!pos) throw new ValidationError(`No open ${m.symbol} short found`);
     const limitPrice = m.markPrice * (1 + d.cfg.slippageBps / 1e4);
     const ixs = await d.phoenix.buildUnwindIxs({ owner: b.owner, market: m, position: pos, limitPrice });
@@ -47843,7 +47910,7 @@ var createRequestHandler = (d, opts = {}) => {
         if (req.method === "POST" && !allow(ip(req))) return json2(res, 429, { error: "Too many requests, wait a minute." });
         switch (route) {
           case "GET /api/config":
-            return json2(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode });
+            return json2(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode, marketBreak: nextMarketBreak() });
           case "GET /api/holdings":
             return json2(res, 200, await h.holdings(q("owner")));
           case "GET /api/market":

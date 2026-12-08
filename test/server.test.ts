@@ -204,3 +204,17 @@ describe("wallet risk and xStock comparison", () => {
     expect(s.suggested).toMatchObject({ leverage: 3, weekends: 0 });
   });
 });
+
+describe("unwind picks the tapped hedge", () => {
+  it("closes the requested subaccount and refuses one that does not exist", async () => {
+    const d = mkDeps();
+    const r = await handlers(d).buildUnwind({ owner: OWNER, symbol: "NVDA", subaccountIndex: 1 });
+    expect(r.summary).toMatch(/Close \(reduce-only buy\) your 2 NVDA-PERP short/);
+    expect(d.phoenix.buildUnwindIxs).toHaveBeenCalledWith(expect.objectContaining({ position: expect.objectContaining({ subaccountIndex: 1 }) }));
+    await expect(handlers(mkDeps()).buildUnwind({ owner: OWNER, symbol: "NVDA", subaccountIndex: 2 })).rejects.toThrow(/No open NVDA-PERP short/);
+  });
+  it("config exposes the next US market break", async () => {
+    const { nextMarketBreak } = await import("../src/core.js");
+    expect(nextMarketBreak().reopenAt).toBeGreaterThan(Date.now());
+  });
+});

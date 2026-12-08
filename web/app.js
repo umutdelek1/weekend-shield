@@ -337,7 +337,7 @@ async function loadPositions() {
         ${over ? `<p class="small neg">The hedge is now larger than the shares you hold (did you sell some?). Close it to avoid an unprotected short.</p>` : ""}
         ${near ? `<p class="small neg">Price is close to this hedge's liquidation. Your shares gained, but consider closing it to keep the margin.</p>` : ""}
         <div class="small">${reminderLink(x.baseSymbol ?? x.symbol.replace(/[-_]?PERP$|[-_]USD$/i, ""))}</div>
-        <button class="secondary close" data-sym="${esc(x.symbol)}">Close hedge</button>
+        <button class="secondary close" data-sym="${esc(x.symbol)}" data-sub="${Number(x.subaccountIndex)}">Close hedge</button>
       </div>`;
     }).join("");
     const nudge = p.hedges.some((x) => x.weekendPassed) && !usMarketsClosedForWeekend()
@@ -357,7 +357,7 @@ async function loadPositions() {
     };
     box.querySelector(".dep")?.addEventListener("click", move("deposit"));
     box.querySelector(".wd")?.addEventListener("click", move("withdraw"));
-    box.querySelectorAll(".close").forEach((b) => (b.onclick = () => closeHedge(b.dataset.sym)));
+    box.querySelectorAll(".close").forEach((b) => (b.onclick = () => closeHedge(b.dataset.sym, Number(b.dataset.sub))));
   } catch (e) { box.textContent = `Could not load hedges: ${e.message}`; }
 }
 
@@ -441,10 +441,11 @@ async function loadReceipts() {
   } catch (e) { box.textContent = `Could not load receipts: ${e.message}`; }
 }
 
-async function closeHedge(exchangeSymbol) {
+async function closeHedge(exchangeSymbol, subaccountIndex) {
   const symbol = cfg.allowedSymbols.find((s) => exchangeSymbol.toUpperCase().startsWith(s)) ?? exchangeSymbol;
   try {
-    const u = await api("/api/build-unwind", { owner, symbol });
+    // close exactly the hedge that was tapped (each isolated hedge lives in its own subaccount)
+    const u = await api("/api/build-unwind", { owner, symbol, ...(Number.isInteger(subaccountIndex) ? { subaccountIndex } : {}) });
     if (!confirm(u.summary)) return;
     const r = await signAndSend(u.tx);
     log(`Closed: ${r.explorer}`);
@@ -484,29 +485,33 @@ document.querySelectorAll("#preview .chip").forEach((c) => (c.onclick = () => pr
 }
 loadCompare();
 
-api("/api/config").then((c) => (cfg = c)).catch(() => {});
+api("/api/config").then((c) => { cfg = c; weekendClock(); }).catch(() => {});
 
-/** True from Friday's US close until Monday's US open (winter times; the clock above uses the same rule). */
-function usMarketsClosedForWeekend(now = new Date()) {
-  const fri = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((5 - now.getUTCDay() + 7) % 7), 21));
-  if (fri <= now) fri.setUTCDate(fri.getUTCDate() + 7);
-  const lastFri = new Date(fri.getTime() - 7 * 24 * 3600e3);
-  const lastMon = new Date(lastFri.getTime() + (2 * 24 + 17.5) * 3600e3);
-  return now >= lastFri && now < lastMon;
-}
-
-// Countdown to the next US weekend close (Fri 21:00 UTC) and the following Monday open (14:30 UTC).
-function weekendClock() {
+/** The current/next US market break from the server's NYSE calendar (weekends, holidays, early closes). */
+function marketBreak() {
+  const b = cfg.marketBreak;
+  if (b && b.reopenAt > Date.now()) return { ...b, active: Date.now() >= b.closeAt };
+  // fallback before /api/config arrives: plain Fri 21:00 UTC -> Mon 14:30 UTC (winter times)
   const now = new Date();
   const fri = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + ((5 - now.getUTCDay() + 7) % 7), 21));
   if (fri <= now) fri.setUTCDate(fri.getUTCDate() + 7);
-  const mon = new Date(fri.getTime() + (2 * 24 + 17.5) * 3600e3);
-  const lastMon = new Date(mon.getTime() - 7 * 24 * 3600e3);
-  const inWeekend = now >= new Date(fri.getTime() - 7 * 24 * 3600e3) && now < lastMon;
-  const fmt = (ms) => { const h = Math.floor(ms / 3600e3); return `${Math.floor(h / 24)}d ${h % 24}h`; };
-  $("#clock").textContent = inWeekend
-    ? `US markets are closed now. They reopen in ${fmt(lastMon - now)} — that is when gaps snap in.`
-    : `US markets close for the weekend in ${fmt(fri - now)}. Protect before then; unwind after Monday's open.`;
+  const lastFri = fri.getTime() - 7 * 24 * 3600e3, lastMon = lastFri + (2 * 24 + 17.5) * 3600e3;
+  const active = now >= lastFri && now < lastMon;
+  return active ? { closeAt: lastFri, reopenAt: lastMon, active, holidays: [], long: false } : { closeAt: fri.getTime(), reopenAt: fri.getTime() + (2 * 24 + 17.5) * 3600e3, active, holidays: [], long: false };
+}
+const usMarketsClosedForWeekend = () => marketBreak().active;
+
+// Countdown to the next US market close before a weekend/holiday, and the reopen where the gap prints.
+function weekendClock() {
+  const b = marketBreak(), now = Date.now();
+  const fmt = (ms) => { const h = Math.floor(ms / 3600e3); return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h}h ${Math.floor(ms / 60e3) % 60}m`; };
+  const at = (t) => new Date(t).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const hol = b.holidays?.length ? b.holidays.join(" + ") : "";
+  $("#clock").textContent = b.active
+    ? `US markets are closed${hol ? ` for ${hol}` : ""}. They reopen ${at(b.reopenAt)} (in ${fmt(b.reopenAt - now)}): that is when the gap prints.`
+    : b.long
+      ? `Long weekend ahead${hol ? ` (${hol})` : ""}: US markets close ${at(b.closeAt)}${b.earlyClose ? " (early close)" : ""} and stay shut ${Math.round(b.hours)}h until ${at(b.reopenAt)}. Protect before the close: in ${fmt(b.closeAt - now)}.`
+      : `US markets close for the weekend in ${fmt(b.closeAt - now)}. Protect before then; unwind after the ${new Date(b.reopenAt).toLocaleDateString(undefined, { weekday: "long" })} open.`;
 }
 weekendClock(); setInterval(weekendClock, 60_000);
 
