@@ -8,7 +8,8 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "doctor": "tsx src/doctor-cli.ts",
-    "build:vercel": "esbuild src/vercel-entry.ts --bundle --platform=node --target=node20 --format=esm --outfile=api/index.mjs --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" --log-level=warning"
+    "build:vercel": "esbuild src/vercel-entry.ts --bundle --platform=node --target=node20 --format=esm --outfile=api/index.mjs --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" --log-level=warning",
+    "smoke": "tsx src/smoke.ts"
   },
   "license": "MIT",
   "dependencies": {

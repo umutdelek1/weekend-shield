@@ -70,4 +70,4 @@ Son teslim: 9 Aralık 00:00 İstanbul. Hedef: 21:00'de teslim edilmiş olsun.
 ---
 
 ### T3 kod değiştirirse her seferinde
-`npm test` → `npx tsc --noEmit -p .` → `npm run build:vercel` → commit + push → ~1 dk sonra https://weekend-shield.vercel.app/doctor.html ile kontrol.
+`npm test` → `npx tsc --noEmit -p .` → `npm run build:vercel` → commit + push → ~1 dk sonra **`npm run smoke`** (canlı sitedeki 10 kontrol) ve https://weekend-shield.vercel.app/doctor.html ile kontrol.

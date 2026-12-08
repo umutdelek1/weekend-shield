@@ -95,6 +95,7 @@ npx tsc --noEmit -p .       # typecheck
 npm run doctor -- <WALLET>  # live self-check + simulations -> doctor-report.txt
 npm start                   # http://localhost:8787  (env: see .env.example)
 npm run build:vercel        # rebuild api/index.mjs after changing src/
+npm run smoke               # after a deploy: 10 checks against the live site
 ```
 
 ## 9. Deliberately out of scope (roadmap)
