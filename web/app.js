@@ -103,7 +103,7 @@ async function loadRisk() {
   box.innerHTML = `<div class="card muted small">Checking this wallet's weekend exposure…</div>`;
   try {
     const { portfolio: p } = await api(`/api/risk?owner=${owner}`);
-    if (!p) { box.innerHTML = ""; return; }
+    if (!p || p.totalUsd < 1) { box.innerHTML = ""; return; } // nothing held, or only dust
     const day = p.worstWeekend.reopenTime ? new Date(p.worstWeekend.reopenTime).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
     const top = p.items[0];
     const mine = !!wallet;
