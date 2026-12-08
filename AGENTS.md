@@ -3,7 +3,7 @@
 Read this first. It is the single source of truth for status, rules and next steps.
 
 ## 1. What this is
-**Weekend Shield**: a mobile web page, opened in Solflare's in-app browser, that lets someone who holds tokenized US stocks on Solana (xStocks: NVDAx, TSLAx, AAPLx, SPYx, QQQx, GOOGLx) hedge the weekend / earnings gap. It opens a small low-leverage isolated **short** on the matching **Phoenix Perpetuals** equity perp. The user signs every transaction in their wallet. The server never holds keys.
+**Weekender**: a mobile web page, opened in Solflare's in-app browser, that lets someone who holds tokenized US stocks on Solana (xStocks: NVDAx, TSLAx, AAPLx, SPYx, QQQx, GOOGLx) hedge the weekend / earnings gap. It opens a small low-leverage isolated **short** on the matching **Phoenix Perpetuals** equity perp. The user signs every transaction in their wallet. The server never holds keys.
 
 Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (global). The judges ask: *could this be a real product people will actually use?* (real user and problem, working end-to-end demo, why Solana, execution quality). Partners: Phoenix, Solflare, World.
 **Deadline: Dec 8 2026, 16:00 ET (21:00 UTC).**

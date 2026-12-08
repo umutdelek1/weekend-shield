@@ -1,5 +1,5 @@
 /**
- * Weekend Shield HTTP server: static web/ + JSON API. The server never holds keys and never signs:
+ * Weekender HTTP server: static web/ + JSON API. The server never holds keys and never signs:
  * it returns UNSIGNED transactions that the user signs in Solflare, and optionally relays signed ones.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -349,7 +349,7 @@ export const handlers = (d: Deps) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
     if (!/^[A-Za-z0-9:_-]{1,128}$/.test(id)) throw new ValidationError("bad position id");
     const p = await d.phoenix.getPosition(owner, id);
-    if (!isHedgeRecord(p)) throw new ValidationError("not a Weekend Shield hedge (short on an allow-listed market)");
+    if (!isHedgeRecord(p)) throw new ValidationError("not a Weekender hedge (short on an allow-listed market)");
     return { owner, receipt: toReceipt(p) };
   };
 
@@ -440,7 +440,7 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
           case "GET /api/reminder.ics": {
             const kind = ["earnings", "earnings-close"].includes(q("kind")) ? q("kind") : "monday";
             const r = await h.reminder(q("symbol"), kind);
-            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
+            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekender-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);
           }
           case "POST /api/build-hedge": return json(res, 200, await h.buildHedge(await readBody(req)));
@@ -494,7 +494,7 @@ if (isMain) {
   const cfg = loadConfig();
   const deps = prodDeps(cfg);
   makeServer(deps).listen(cfg.port, () => {
-    console.log(`Weekend Shield on http://localhost:${cfg.port}`);
+    console.log(`Weekender on http://localhost:${cfg.port}`);
     if (cfg.publicBaseUrl) {
       const u = encodeURIComponent(cfg.publicBaseUrl);
       console.log(`Solflare link: https://solflare.com/ul/v1/browse/${u}?ref=${u}`);

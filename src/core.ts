@@ -70,7 +70,7 @@ export const QUOTE_LOTS_PER_USD = 1_000_000;
 export const assertCoveredByHolding = (notionalUsd: number, holdingValueUsd: number): void => {
   if (!(holdingValueUsd > 0)) throw new ValidationError("This wallet holds none of this xStock, so there is nothing to protect.");
   if (notionalUsd > holdingValueUsd * 1.02) {
-    throw new ValidationError(`The hedge (${fmtUsd(notionalUsd)}) is larger than your holding (${fmtUsd(holdingValueUsd)}). Weekend Shield only protects stock you own.`);
+    throw new ValidationError(`The hedge (${fmtUsd(notionalUsd)}) is larger than your holding (${fmtUsd(holdingValueUsd)}). Weekender only protects stock you own.`);
   }
 };
 
@@ -510,14 +510,14 @@ export const icsReminder = (symbol: string, now = Date.now(), url = ""): { ics: 
   const at = nextMarketBreak(now).reopenAt + 15 * 60_000;
   const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
   const lines = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekender//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:ws-${sym}-${at}@weekend-shield`,
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 15 * 60_000)}`,
-    `SUMMARY:Weekend Shield: review/close your ${sym} hedge`,
-    `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekend Shield and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: review/close your ${sym} hedge`,
+    `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekender and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:Close your ${sym} hedge?`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
   ];
@@ -569,14 +569,14 @@ export const icsEarnings = (symbol: string, e: EarningsDate, now = Date.now(), u
   const at = protectBy - 60 * 60_000; // one hour before that close
   const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
   const lines = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekender//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:ws-earn-${sym}-${e.date}@weekend-shield`,
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 30 * 60_000)}`,
-    `SUMMARY:Weekend Shield: ${sym} reports ${e.time === "amc" ? "after today's close" : "before the next open"} — protect?`,
-    `DESCRIPTION:US market closes in one hour. Open Weekend Shield to hedge your ${sym} xStocks through the earnings gap.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: ${sym} reports ${e.time === "amc" ? "after today's close" : "before the next open"} — protect?`,
+    `DESCRIPTION:US market closes in one hour. Open Weekender to hedge your ${sym} xStocks through the earnings gap.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:${sym} earnings — protect?`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
   ];
@@ -634,14 +634,14 @@ export const icsEarningsClose = (symbol: string, e: EarningsDate, now = Date.now
   const at = earningsWindow(e).gapAt + 15 * 60_000;
   const sym = symbol.replace(/[^A-Za-z0-9-]/g, "").slice(0, 16);
   const lines = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekend Shield//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Weekender//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:ws-earnclose-${sym}-${e.date}@weekend-shield`,
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 15 * 60_000)}`,
-    `SUMMARY:Weekend Shield: ${sym} earnings gap has printed — close the hedge?`,
-    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekend Shield and close the hedge if you no longer need it.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: ${sym} earnings gap has printed — close the hedge?`,
+    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekender and close the hedge if you no longer need it.${url ? "\\n" + url.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:PT0M", `DESCRIPTION:Close your ${sym} earnings hedge?`, "END:VALARM",
     "END:VEVENT", "END:VCALENDAR",
   ];

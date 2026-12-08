@@ -1,4 +1,4 @@
-// Weekend Shield front-end. No build step. The wallet signs; the server only builds unsigned txs and relays signed ones.
+// Weekender front-end. No build step. The wallet signs; the server only builds unsigned txs and relays signed ones.
 const $ = (s) => document.querySelector(s);
 const log = (m) => { $("#log").textContent = `${new Date().toLocaleTimeString()}  ${m}\n` + $("#log").textContent; };
 const usd = (n) => (n == null || !isFinite(n) ? "n/a" : (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -215,7 +215,7 @@ async function loadCompare() {
         if (!owner) { preview(sym); $("#holdings").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
         const card = [...document.querySelectorAll("#holdings .card")].find((c) => c.dataset.sym === sym);
         if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
-        else log(`This wallet holds no ${sym} xStock. Weekend Shield only protects stock you own.`);
+        else log(`This wallet holds no ${sym} xStock. Weekender only protects stock you own.`);
       };
       tr.onclick = go;
       tr.onkeydown = (ev) => { if (ev.key === "Enter") go(); };
@@ -274,7 +274,7 @@ async function renderHolding(el, h) {
         <button class="secondary cancel">Cancel</button>
       </div>
     </section>
-    ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'Demo card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>'
+    ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'Demo card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekender only protects stock you own.') + '</p>'
       : wallet ? '' : '<p class="small muted">Read-only view: open this page in this wallet (Solflare) and connect to protect it.</p>'}
     <button class="secondary replayBtn">Replay last weekend</button>
     <div class="small replay"></div>`;
@@ -471,7 +471,7 @@ function earningsLine(e, sym) {
   const ics = `<a href="/api/reminder.ics?symbol=${encodeURIComponent(sym)}&kind=earnings" download>Remind me before earnings</a>`;
   const icsAfter = `<a href="/api/reminder.ics?symbol=${encodeURIComponent(sym)}&kind=earnings-close" download>Remind me to close after the gap</a>`;
   return e.soon
-    ? `<div class="card warnbox small"><b>Earnings in ${Math.max(0, e.daysToProtect)} day${e.daysToProtect === 1 ? "" : "s"}</b>: ${esc(e.date)} ${when}. Gaps like this are what Weekend Shield is for — protect before the US close (${protect} your time).
+    ? `<div class="card warnbox small"><b>Earnings in ${Math.max(0, e.daysToProtect)} day${e.daysToProtect === 1 ? "" : "s"}</b>: ${esc(e.date)} ${when}. Gaps like this are what Weekender is for — protect before the US close (${protect} your time).
        <div class="row" style="margin-top:8px"><button class="secondary earnPreset">Earnings preset: 100% at 2x</button></div>${ics} · ${icsAfter}</div>`
     : `<p class="small muted">Next earnings: <b>${esc(e.date)}</b> ${when} (protect before the US close: ${protect} your time) · ${ics}</p>`;
 }

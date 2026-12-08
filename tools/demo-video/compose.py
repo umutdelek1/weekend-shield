@@ -48,7 +48,7 @@ def text_scene(kicker, title, body, out, big=False):
     im.save(out,quality=95)
 
 S=[
- ("text","Weekend Shield","Weekend & earnings-gap protection for xStocks holders","One tap in Solflare opens a small, low-leverage short on the matching Phoenix equity perp. You sign everything.",True),
+ ("text","Weekender","Weekend & earnings-gap protection for xStocks holders","One tap in Solflare opens a small, low-leverage short on the matching Phoenix equity perp. You sign everything.",True),
  ("text","The problem","xStocks trade 24/7. The shares behind them don't.","US markets close Friday 4:00 pm and reopen Monday 9:30 am ET. News lands in between, and the price jumps once, at the reopen.\nLast weekend Phoenix's TSLA perp reopened −12.2% below Friday's close.",False),
  ("phone","stills/s3_top.jpg","Opens inside Solflare","Last weekend's real gaps, first","A countdown to the US weekend close. Your xStocks are read from your wallet. No wallet? Explore six xStocks with live Phoenix data."),
  ("phone","stills/s4_card.jpg","The risk and the cost","Right now, protection pays you","Phoenix funding is positive, so the short side earns it: about $1.18 per $1,000 per weekend for NVDA (last 30 days; it can change). Last weekend −6.94%. Next earnings: Feb 24, after the close."),

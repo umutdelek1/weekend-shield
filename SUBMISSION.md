@@ -2,7 +2,7 @@
 
 Fill the `<…>` placeholders: video URL, receipt URL, traction. Delete any line you can't back with your own live run (no receipt → delete that link line; no replies → delete the two traction lines).
 
-**Project name:** Weekend Shield
+**Project name:** Weekender
 
 **One-liner (≤ 140 chars):**
 One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix perp short, signed in Solflare, with a receipt.

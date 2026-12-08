@@ -5312,7 +5312,7 @@ var QUOTE_LOTS_PER_USD = 1e6;
 var assertCoveredByHolding = (notionalUsd, holdingValueUsd) => {
   if (!(holdingValueUsd > 0)) throw new ValidationError("This wallet holds none of this xStock, so there is nothing to protect.");
   if (notionalUsd > holdingValueUsd * 1.02) {
-    throw new ValidationError(`The hedge (${fmtUsd(notionalUsd)}) is larger than your holding (${fmtUsd(holdingValueUsd)}). Weekend Shield only protects stock you own.`);
+    throw new ValidationError(`The hedge (${fmtUsd(notionalUsd)}) is larger than your holding (${fmtUsd(holdingValueUsd)}). Weekender only protects stock you own.`);
   }
 };
 var sizeHedge = (notionalUsd, leverage, markPrice, slippageBps) => {
@@ -5557,7 +5557,7 @@ var icsReminder = (symbol3, now = Date.now(), url2 = "") => {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Weekend Shield//EN",
+    "PRODID:-//Weekender//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
@@ -5565,8 +5565,8 @@ var icsReminder = (symbol3, now = Date.now(), url2 = "") => {
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 15 * 6e4)}`,
-    `SUMMARY:Weekend Shield: review/close your ${sym} hedge`,
-    `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekend Shield and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: review/close your ${sym} hedge`,
+    `DESCRIPTION:US markets reopened 15 minutes ago. Open Weekender and close the ${sym} short if you no longer need it (funding keeps running while it is open).${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     "TRIGGER:PT0M",
@@ -5615,7 +5615,7 @@ var icsEarnings = (symbol3, e4, now = Date.now(), url2 = "") => {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Weekend Shield//EN",
+    "PRODID:-//Weekender//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
@@ -5623,8 +5623,8 @@ var icsEarnings = (symbol3, e4, now = Date.now(), url2 = "") => {
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 30 * 6e4)}`,
-    `SUMMARY:Weekend Shield: ${sym} reports ${e4.time === "amc" ? "after today's close" : "before the next open"} \u2014 protect?`,
-    `DESCRIPTION:US market closes in one hour. Open Weekend Shield to hedge your ${sym} xStocks through the earnings gap.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: ${sym} reports ${e4.time === "amc" ? "after today's close" : "before the next open"} \u2014 protect?`,
+    `DESCRIPTION:US market closes in one hour. Open Weekender to hedge your ${sym} xStocks through the earnings gap.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     "TRIGGER:PT0M",
@@ -5678,7 +5678,7 @@ var icsEarningsClose = (symbol3, e4, now = Date.now(), url2 = "") => {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Weekend Shield//EN",
+    "PRODID:-//Weekender//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
@@ -5686,8 +5686,8 @@ var icsEarningsClose = (symbol3, e4, now = Date.now(), url2 = "") => {
     `DTSTAMP:${icsTime(now)}`,
     `DTSTART:${icsTime(at)}`,
     `DTEND:${icsTime(at + 15 * 6e4)}`,
-    `SUMMARY:Weekend Shield: ${sym} earnings gap has printed \u2014 close the hedge?`,
-    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekend Shield and close the hedge if you no longer need it.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
+    `SUMMARY:Weekender: ${sym} earnings gap has printed \u2014 close the hedge?`,
+    `DESCRIPTION:US market opened 15 minutes ago after ${sym} earnings. Open Weekender and close the hedge if you no longer need it.${url2 ? "\\n" + url2.replace(/[,;]/g, "") : ""}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     "TRIGGER:PT0M",
@@ -47392,7 +47392,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
   const client = createPhoenixClient({ apiUrl: cfg.phoenixApiUrl, rpcUrl: cfg.rpcUrl, ws: false });
   const gw = new RisePhoenixGateway(client, cfg.traderPdaIndex);
   const rpc = blockhashRpc(cfg.rpcUrls);
-  out(`Weekend Shield doctor \xB7 ${(/* @__PURE__ */ new Date()).toISOString()} \xB7 node ${process.version}`);
+  out(`Weekender doctor \xB7 ${(/* @__PURE__ */ new Date()).toISOString()} \xB7 node ${process.version}`);
   out(`RPC ${cfg.rpcUrls.map((u) => new URL(u).host).join(" \u2192 ")} \xB7 Phoenix ${cfg.phoenixApiUrl} \xB7 wallet ${owner || "(none: pass your address for account checks)"}`);
   out("");
   await step("Solana RPC", async () => {
@@ -47872,7 +47872,7 @@ var handlers = (d) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
     if (!/^[A-Za-z0-9:_-]{1,128}$/.test(id)) throw new ValidationError("bad position id");
     const p = await d.phoenix.getPosition(owner, id);
-    if (!isHedgeRecord(p)) throw new ValidationError("not a Weekend Shield hedge (short on an allow-listed market)");
+    if (!isHedgeRecord(p)) throw new ValidationError("not a Weekender hedge (short on an allow-listed market)");
     return { owner, receipt: toReceipt(p) };
   };
   const reminder = async (symbol3, kind = "monday") => {
@@ -47962,7 +47962,7 @@ var createRequestHandler = (d, opts = {}) => {
           case "GET /api/reminder.ics": {
             const kind = ["earnings", "earnings-close"].includes(q("kind")) ? q("kind") : "monday";
             const r = await h.reminder(q("symbol"), kind);
-            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekend-shield-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
+            res.writeHead(200, { "content-type": "text/calendar; charset=utf-8", "content-disposition": `attachment; filename="weekender-${q("symbol").toUpperCase().replace(/[^A-Z0-9]/g, "")}-${kind}.ics"` });
             return res.end(r.ics);
           }
           case "POST /api/build-hedge":
@@ -48014,7 +48014,7 @@ if (isMain) {
   const cfg = loadConfig();
   const deps = prodDeps(cfg);
   makeServer(deps).listen(cfg.port, () => {
-    console.log(`Weekend Shield on http://localhost:${cfg.port}`);
+    console.log(`Weekender on http://localhost:${cfg.port}`);
     if (cfg.publicBaseUrl) {
       const u = encodeURIComponent(cfg.publicBaseUrl);
       console.log(`Solflare link: https://solflare.com/ul/v1/browse/${u}?ref=${u}`);

@@ -34,7 +34,7 @@ const client = createPhoenixClient({ apiUrl: cfg.phoenixApiUrl, rpcUrl: cfg.rpcU
 const gw = new RisePhoenixGateway(client, cfg.traderPdaIndex);
 const rpc = blockhashRpc(cfg.rpcUrls);
 
-out(`Weekend Shield doctor · ${new Date().toISOString()} · node ${process.version}`);
+out(`Weekender doctor · ${new Date().toISOString()} · node ${process.version}`);
 out(`RPC ${cfg.rpcUrls.map((u) => new URL(u).host).join(" → ")} · Phoenix ${cfg.phoenixApiUrl} · wallet ${owner || "(none: pass your address for account checks)"}`);
 out("");
 

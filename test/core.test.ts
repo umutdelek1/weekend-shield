@@ -294,7 +294,7 @@ describe("earnings close reminder", () => {
     const { icsEarningsClose } = await import("../src/core.js");
     const r = icsEarningsClose("NVDA", { date: "2027-02-24", time: "amc" }, Date.UTC(2026, 11, 8));
     expect(new Date(r.at).toISOString()).toBe("2027-02-25T14:45:00.000Z");
-    expect(r.ics).toContain("SUMMARY:Weekend Shield: NVDA earnings gap has printed");
+    expect(r.ics).toContain("SUMMARY:Weekender: NVDA earnings gap has printed");
   });
 });
 

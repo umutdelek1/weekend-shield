@@ -1,7 +1,7 @@
 /** Live smoke test after a deploy: npm run smoke [-- https://weekend-shield.vercel.app] */
 const base = (process.argv[2] ?? "https://weekend-shield.vercel.app").replace(/\/$/, "");
 const checks: [string, (r: Response, body: string) => string | null][] = [
-  ["/", (r, b) => (r.ok && b.includes("Weekend Shield") ? null : "home page")],
+  ["/", (r, b) => (r.ok && b.includes("Weekender") ? null : "home page")],
   ["/app.js", (r, b) => (r.ok && b.includes("signAndSend") ? null : "app.js")],
   ["/vendor/web3.iife.min.js", (r) => (r.ok ? null : "web3 bundle")],
   ["/og.png", (r) => (r.ok && r.headers.get("content-type")?.includes("png") ? null : "og image")],

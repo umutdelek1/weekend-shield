@@ -1,4 +1,6 @@
-# Weekend Shield
+# Weekender
+
+*(Formerly "Weekend Shield"; the URL and repository keep the old name.)*
 
 **One-tap weekend and earnings-gap protection for people who hold tokenized US stocks (xStocks) on Solana. It opens a small isolated short on the matching Phoenix Perpetuals equity perp, and you sign it in Solflare.**
 
@@ -13,7 +15,7 @@
 | License | MIT |
 
 > You hold NVDAx. It's Friday 15:55 in New York. US markets close for 65 hours, and NVIDIA can gap on Monday.
-> Weekend Shield shows you how big the last 8 weekend gaps were and what protection costs (funding per $1k). It opens a
+> Weekender shows you how big the last 8 weekend gaps were and what protection costs (funding per $1k). It opens a
 > small, low-leverage short on the matching Phoenix equity perp. On Monday you get a calendar nudge, close it in one tap,
 > and get a shareable receipt.
 
@@ -108,7 +110,7 @@ The hackathon asks: *could this be a real product that people will actually use?
 ## 4. Screenshots
 Live site, live Phoenix data, Dec 8 2026. The page works on desktop (two columns: protect flow, then comparison and hedges) and on phones (one column, inside Solflare).
 
-<img src="docs/screen-desktop-live.png" width="820" alt="Weekend Shield on desktop">
+<img src="docs/screen-desktop-live.png" width="820" alt="Weekender on desktop">
 
 Mobile, 390 px wide:
 
@@ -144,7 +146,7 @@ The receipt page has no live example yet, because no hedge has been closed with 
 12. **Open hedges.** Each one shows how much of your shares it covers and how far the price is from liquidation. You get a warning if you sold shares (so the hedge is now larger than the holding) or if the price nears liquidation. After the market reopens (holiday-aware), you get a "close it?" nudge.
 13. **Close hedge.** One atomic transaction: a reduce-only buy of the full size plus a margin sweep back to the Phoenix parent account. It is all-or-nothing. **Deposit / Withdraw** moves USDC between the wallet and Phoenix from the same page.
 14. **Monday reminder.** A one-tap `.ics` calendar event for the next US open + 15 minutes: "close your hedge?". It needs no account and no bot.
-15. **Protection receipts.** Every closed hedge gets a shareable page (`/receipt.html?owner=&id=`) built only from Phoenix's public position history. It shows entry and exit, realized P&L, funding, fees, net result, weekends covered, and an estimate of the same-size shares, so you see "shares + hedge together". Weekend Shield stores nothing, and anyone can verify the receipt.
+15. **Protection receipts.** Every closed hedge gets a shareable page (`/receipt.html?owner=&id=`) built only from Phoenix's public position history. It shows entry and exit, realized P&L, funding, fees, net result, weekends covered, and an estimate of the same-size shares, so you see "shares + hedge together". Weekender stores nothing, and anyone can verify the receipt.
 16. **Check any wallet, read-only.** Paste an address or share `/?wallet=<address>`. The hedge and close buttons are removed in this view.
 17. **Wallet-free preview.** Without a wallet, the page shows a live preview card and a quote button with the same sizing and summary as a real hedge, without building a transaction.
 
@@ -220,7 +222,7 @@ sequenceDiagram
 - **Isolated margin per hedge.** Each hedge lives in its own Phoenix subaccount with exactly `notional / leverage` margin, so one bad weekend cannot touch the rest of the user's Phoenix account.
 - **No stop-loss.** A stop on a short triggers on an up-gap, which is exactly when the hedge is doing its job (the shares gained). The risk is bounded by the isolated margin instead.
 - **Pure core.** All numbers come from `src/core.ts`. The page mirrors a few of these functions (backtest, portfolio risk) so it can recompute instantly when the sliders move.
-- **No database.** Receipts and positions come from Phoenix's public API. Weekend Shield stores no user data.
+- **No database.** Receipts and positions come from Phoenix's public API. Weekender stores no user data.
 - **Edge caching plus in-memory memoization.** Market data is cached for 15 s and weekend statistics for 10 min. The compare table loads in about 0.4 s from cache and about 13 s cold.
 - **RPC failover.** The order is `RPC_URL` → `RPC_FALLBACKS` → publicnode → mainnet-beta, with retries on 429/401/403/5xx ([`rpcCall`](src/solana.ts#L24)). Phoenix calls use `withRetry` with backoff on 429.
 

@@ -106,7 +106,7 @@ describe("receipts, stats, reminder", () => {
     expect(r.receipts[0]!.weekendsCovered).toBe(1);
   });
   it("refuses a receipt for a non-hedge position and bad ids", async () => {
-    await expect(handlers(mkDeps()).receipt(OWNER, "p9")).rejects.toThrow(/not a Weekend Shield hedge/);
+    await expect(handlers(mkDeps()).receipt(OWNER, "p9")).rejects.toThrow(/not a Weekender hedge/);
     await expect(handlers(mkDeps()).receipt(OWNER, "../x")).rejects.toThrow(/bad position id/);
   });
   it("weekend stats rejects non-allow-listed symbols and returns null stats without data", async () => {

@@ -1,4 +1,4 @@
-# Weekend Shield — Türkçe kılavuz (Windows PowerShell)
+# Weekender — Türkçe kılavuz (Windows PowerShell)
 
 Bu dosya tek başına yeterlidir: kurulum → otomatik kontrol → canlı test → video → teslim.
 **İşaretlenebilir görev listesi (Umut + T3, kim ne yapar):** `YAPILACAKLAR.md`
