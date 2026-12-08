@@ -11,7 +11,7 @@ Canlı uygulama: **https://weekend-shield.vercel.app** (Vercel'de yayında, `mai
 Claude mainnet'te doğruladı: piyasa verileri, funding, mum verileri ve gerçek bir Phoenix hesabıyla **hedge açma ve kapatma simülasyonları "would succeed"**. Ayrıntı: `AGENTS.md` §2.
 - [ ] 👤 https://weekend-shield.vercel.app/doctor.html aç → kendi Solflare **adresini** yapıştır (seed/özel anahtar asla) → **Run**
 - [ ] 🤝 Sonuç:
-  - 0 FAIL → B'ye geç. Beklenen WARN'lar: "no supported xStock" (henüz NVDAx yoksa), "SIMULATED $1 deposit … expected" (cüzdanda USDC yoksa), "GOOGLx Jupiter price".
+  - 0 FAIL → B'ye geç. Beklenen WARN'lar: "no supported xStock" (henüz NVDAx yoksa), "SIMULATED $1 deposit … expected" (cüzdanda USDC yoksa), "GOOGLx / QQQx Jupiter price" (uygulama bu durumda perp fiyatını kullanır).
   - FAIL var → **Copy report** → T3'e ya da Claude'a ver. T3: düzelt → `npm test` + `npx tsc --noEmit -p .` + **`npm run build:vercel`** → commit + push → ~1 dk sonra yayında → doctor'ı tekrar çalıştır.
 
 ## B. Canlı hedge (~30 dk)

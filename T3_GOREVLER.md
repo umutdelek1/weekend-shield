@@ -18,7 +18,7 @@ Görev: canlı kontrolün sonucunu yorumla.
 1) https://weekend-shield.vercel.app/api/doctor?owner=<UMUT_CÜZDAN_ADRESİ> adresini aç (yoksa sample=1 ile çalıştır) ve "report" alanını oku.
 2) Her FAIL için: AGENTS.md §6 ve src/ içinde nedenini bul, en küçük düzeltmeyi öner. Bana önce planı göster, onayımı bekle.
 3) Onaydan sonra: düzelt → npm test → npx tsc --noEmit -p . → npm run build:vercel → commit + push → ~1 dk bekle → doctor'ı tekrar çalıştır.
-Beklenen ve DÜZELTİLMEYECEK WARN'lar: "no supported xStock", "SIMULATED $1 deposit … expected", "GOOGLx … Jupiter has no price".
+Beklenen ve DÜZELTİLMEYECEK WARN'lar: "no supported xStock", "SIMULATED $1 deposit … expected", "GOOGLx / QQQx … Jupiter has no price".
 Bitti ölçütü: 0 FAIL. Sonucu tablo olarak raporla.
 ```
 

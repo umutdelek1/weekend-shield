@@ -7,7 +7,7 @@ Fill the `<…>` placeholders: video URL, receipt URL. Delete any line you can't
 **One-liner (≤ 140 chars):**
 One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix perp short, signed in Solflare, with a receipt.
 
-**Track / tags:** Perps · Phoenix · Solflare · RWA / tokenized equities
+**Track:** Main track (Solana Foundation) · built on Phoenix Perpetuals, signed in Solflare (Phantom and Backpack also detected) · RWA / tokenized equities
 
 **Links**
 - Live app: https://weekend-shield.vercel.app (any browser shows a live preview without a wallet; open in Solflare to hedge)
@@ -35,7 +35,7 @@ A mobile page that runs inside Solflare's in-app browser:
 
 ### Why Solana / partner integration
 - **Phoenix (Rise SDK 0.13):** markets, orderbook, funding history, candles, trader state and position history; USDC deposit/withdraw (`buildDepositIxs`/`buildWithdrawIxs`); isolated market order with `transferAmount` and a price limit; reduce-only close plus child→parent collateral transfer. Phoenix's equity perps keep trading while US markets are closed, which is exactly what makes a weekend hedge possible.
-- **Solflare:** the page is opened through Solflare's universal browse link and every transaction is signed in the wallet. The server builds unsigned v0 transactions (`@solana/kit`) and never holds a key.
+- **Solflare:** the page is opened through Solflare's universal browse link and every transaction is signed in the wallet. The server builds unsigned v0 transactions (`@solana/kit`) and never holds a key. Phantom's and Backpack's in-app browsers are detected too, so the same flow works there.
 - **xStocks (Token-2022):** holdings are read directly from the wallet; Jupiter Price API supplies the xStock price and the perp/xStock basis.
 
 ### Safety and product guards
@@ -47,6 +47,9 @@ TypeScript, about 2.1k lines including the front-end. 57 unit tests cover sizing
 ### Traction / validation *(write only what is true for you)*
 - <e.g. "Opened and closed a live NVDA hedge on mainnet on Dec 8 — receipt linked above.">
 - <e.g. "Showed it to N xStock holders; M said they'd use it before earnings.">
+
+### Built during the hackathon
+Everything in the repo was written for this hackathon (Dec 1–8 2026); nothing is carried over from an earlier product. The public GitHub repo was created on Dec 8, so its commit history starts that day. Open-source dependencies: Phoenix Rise SDK, `@solana/kit`, `@solana/web3.js` (vendored for the signing page).
 
 ### What's next
 Opt-in auto-unwind at Monday open through a narrowly scoped revocable delegate, Wallet Standard support, more symbols as Phoenix lists them. Revenue: a builder/referral fee on hedge volume where the venue supports it.

@@ -54,7 +54,7 @@ The server holds **no keys**, never signs, and only builds unsigned transactions
 - SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (57 tests). **`/doctor.html` (or `npm run doctor -- <wallet>`) checks every external assumption against mainnet** (symbols, status strings, funding units/interval/sign, candle units, trader snapshot, position history) and **simulates the hedge, the close and a USDC deposit on-chain without signing or sending anything**. On Dec 8 it reported 0 failures; hedge and close "would succeed" with real Phoenix accounts.
 - Availability follows the terms of Phoenix Perpetuals and xStocks; the page asks the user to confirm eligibility. Not investment advice.
 
-Built during Dec 1–8 2026 for the Solana perps hackathon.
+Built during Dec 1–8 2026 for the Solana Foundation "Perps and Prediction Markets" hackathon. The public repo was created on Dec 8, so its commit history starts that day.
 
 ## Setup
 ```bash

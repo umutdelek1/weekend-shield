@@ -34,7 +34,7 @@ Built for the **Solana Foundation "Perps and Prediction Markets" hackathon** (gl
    - **on-chain simulation** of a $1 deposit and a $10 hedge (nothing is signed or sent)
 3. Fix every FAIL/WARN. Likely spots are listed in §6.
 4. Live test: hold a little NVDAx and about $20 USDC in the wallet, with a Phoenix account created once at phoenix.trade. Open `https://solflare.com/ul/v1/browse/https%3A%2F%2Fweekend-shield.vercel.app?ref=https%3A%2F%2Fweekend-shield.vercel.app` on the phone (no Vercel: `npm start` + `cloudflared tunnel`) → hedge about $10–20 → close it → open the receipt page and copy its URL.
-5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul / 18:00 UTC at the latest**.
+5. Record the video (`VIDEO_SCRIPT.md`), fill `SUBMISSION.md` placeholders (video URL, receipt URL, traction lines), submit **by 21:00 Istanbul (18:00 UTC) as the internal target; the hard deadline is 16:00 ET = 21:00 UTC = 00:00 Istanbul**.
 
 ## 4. Hard rules (do not break)
 - **The server never signs and never holds a key.** It only builds unsigned v0 transactions (`src/tx.ts`) and relays already-signed ones (`/api/send`).
