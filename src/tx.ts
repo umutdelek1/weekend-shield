@@ -2,7 +2,6 @@
 import {
   appendTransactionMessageInstructions,
   compileTransaction,
-  createSolanaRpc,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getTransactionEncoder,
@@ -35,7 +34,10 @@ export const computeBudgetIxs = (units = 1_000_000, microLamportsPerCu = 20_000)
   }
   return out;
 };
-export type Rpc = ReturnType<typeof createSolanaRpc>;
+/** Only getLatestBlockhash is used (src/solana.ts blockhashRpc gives one with RPC fallback). */
+export interface Rpc {
+  getLatestBlockhash: () => { send: () => Promise<{ value: { blockhash: string; lastValidBlockHeight: bigint } }> };
+}
 export const MAX_TX_BYTES = 1232;
 
 interface Lifetime {
@@ -66,5 +68,5 @@ export const buildUnsignedTx = async (rpc: Rpc, ixs: Ix[], feePayer: Address): P
     throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}). TODO(live): split into two transactions.`);
   }
   const { value: lifetime } = await rpc.getLatestBlockhash().send();
-  return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime)), size };
+  return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime as Lifetime)), size };
 };

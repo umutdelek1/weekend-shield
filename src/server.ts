@@ -5,14 +5,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, normalize, extname } from "node:path";
-import { address, createSolanaRpc } from "@solana/kit";
+import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
   assertCoveredByHolding, demoHolding, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
   replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
-import { getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
+import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
 import { runDoctor } from "./doctor.js";
 import { buildUnsignedTx, isComputeBudgetIx, type Rpc } from "./tx.js";
 
@@ -59,7 +59,7 @@ export const handlers = (d: Deps) => {
 
   const holdings = async (owner: string) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    let list = matchHoldings(await d.getBalances(d.cfg.rpcUrl, owner), d.cfg.xstocks).filter((h) => allowed(h.phoenix));
+    let list = matchHoldings(await d.getBalances(d.cfg.rpcUrls, owner), d.cfg.xstocks).filter((h) => allowed(h.phoenix));
     if (list.length === 0 && d.cfg.demoMode) list = [demoHolding(d.cfg.xstocks)];
     return { owner, holdings: list };
   };
@@ -100,7 +100,7 @@ export const handlers = (d: Deps) => {
     // TODO(live): exact status strings unknown; block only obviously closed states.
     if (/clos|halt|pause|settl|delist/i.test(m.status ?? "")) throw new ValidationError(`market ${m.symbol} is not active (${m.status})`);
     // Only real holdings count here (never the DEMO card): no naked shorts.
-    const balances = await d.getBalances(d.cfg.rpcUrl, h.owner);
+    const balances = await d.getBalances(d.cfg.rpcUrls, h.owner);
     const owned = matchHoldings(balances, d.cfg.xstocks).find((x) => x.phoenix === h.symbol);
     const xs = xstockFor(h.symbol);
     const unitPrice = (xs && xs.mint !== "FILL_ME" ? await d.price(xs.mint, d.cfg.jupApiKey) : null) ?? m.markPrice;
@@ -149,7 +149,7 @@ export const handlers = (d: Deps) => {
 
   const positions = async (owner: string) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner).catch(() => [])]);
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
     const held = matchHoldings(balances, d.cfg.xstocks);
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
@@ -175,7 +175,7 @@ export const handlers = (d: Deps) => {
   const buildCollateral = async (body: unknown) => {
     const owner = (body as { owner?: unknown })?.owner;
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner)]);
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner)]);
     if (!t.exists) throw new ValidationError("No Phoenix account for this wallet yet. Open phoenix.trade once to create it, then come back.");
     const v = validateCollateralMove(body, walletUsdc(balances), t.availableCollateralUsd, Math.max(d.cfg.maxNotionalUsd, 100));
     const ixs = await d.phoenix.buildCollateralIxs(v);
@@ -265,7 +265,7 @@ export const handlers = (d: Deps) => {
   const send = async (body: unknown) => {
     const s = (body as { signedTx?: unknown })?.signedTx;
     if (typeof s !== "string" || s.length < 100 || s.length > 4000) throw new ValidationError("signedTx must be base64");
-    const signature = await d.send(d.cfg.rpcUrl, s);
+    const signature = await d.send(d.cfg.rpcUrls, s);
     return { signature, explorer: `https://solscan.io/tx/${signature}` };
   };
 
@@ -357,7 +357,7 @@ export const makeServer = (d: Deps) => createServer(createRequestHandler(d, { se
 export const prodDeps = (cfg: Config): Deps => ({
   cfg,
   phoenix: createGateway(cfg.phoenixApiUrl, cfg.rpcUrl, cfg.traderPdaIndex),
-  rpc: createSolanaRpc(cfg.rpcUrl),
+  rpc: blockhashRpc(cfg.rpcUrls),
   getBalances: getTokenBalances,
   price: jupiterPrice,
   send: sendRawTx,

@@ -26,8 +26,11 @@ var numEnv = (env, k, d) => {
   return n;
 };
 var loadXStocks = (path = join(ROOT, "config", "xstocks.json")) => JSON.parse(readFileSync(path, "utf8")).tokens;
+var PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://solana.drpc.org", "https://api.mainnet-beta.solana.com"];
+var rpcUrlsFrom = (env) => [...new Set([env.RPC_URL, ...(env.RPC_FALLBACKS ?? "").split(","), ...PUBLIC_RPCS].map((x) => (x ?? "").trim()).filter(Boolean))];
 var loadConfig = (env = process.env) => ({
-  rpcUrl: env.RPC_URL || "https://api.mainnet-beta.solana.com",
+  rpcUrl: rpcUrlsFrom(env)[0],
+  rpcUrls: rpcUrlsFrom(env),
   phoenixApiUrl: env.PHOENIX_API_URL || "https://perp-api.phoenix.trade",
   port: numEnv(env, "PORT", 8787),
   maxNotionalUsd: numEnv(env, "MAX_NOTIONAL_USD", 2e3),
@@ -47083,16 +47086,43 @@ var createGateway = (apiUrl, rpcUrl, pdaIndex) => new RisePhoenixGateway(createP
 // src/solana.ts
 var TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 var TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
-var rpcCall = async (rpcUrl, method, params, f = fetch) => {
-  const res = await f(rpcUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-  });
-  const j = await res.json();
-  if (j.error) throw new Error(`RPC ${method}: ${j.error.message}`);
-  return j.result;
+var rpcList = (u) => (typeof u === "string" ? u.split(",") : [...u]).map((x) => x.trim()).filter(Boolean);
+var RETRYABLE = /rate limit|too many|429|timeout|timed out|fetch failed|ECONN|ENOTFOUND|socket|503|502|504/i;
+var rpcCall = async (urls, method, params, f = fetch) => {
+  const list = rpcList(urls);
+  let last = new Error("no RPC URL configured");
+  for (const url2 of list) {
+    try {
+      const res = await f(url2, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(1e4)
+      });
+      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status} from ${new URL(url2).host}`);
+      const j = await res.json();
+      if (j.error) {
+        const e4 = new Error(`RPC ${method}: ${j.error.message}`);
+        if (j.error.code === -32429 || j.error.code === -32005 || RETRYABLE.test(j.error.message)) throw Object.assign(e4, { retry: true });
+        throw Object.assign(e4, { retry: false });
+      }
+      return j.result;
+    } catch (e4) {
+      last = e4;
+      const retry = e4.retry ?? RETRYABLE.test(String(e4?.message ?? e4));
+      if (!retry) throw e4;
+    }
+  }
+  throw last;
 };
+var blockhashRpc = (urls, f = fetch) => ({
+  getLatestBlockhash: () => ({
+    send: async () => {
+      const r = await rpcCall(urls, "getLatestBlockhash", [{ commitment: "confirmed" }], f);
+      return { value: { blockhash: r.value.blockhash, lastValidBlockHeight: BigInt(r.value.lastValidBlockHeight) } };
+    }
+  })
+});
 var getTokenBalances = async (rpcUrl, owner, f = fetch) => {
   const out = [];
   for (const programId of [TOKEN_PROGRAM, TOKEN_2022_PROGRAM]) {
@@ -47152,13 +47182,22 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
   };
   const client = createPhoenixClient({ apiUrl: cfg.phoenixApiUrl, rpcUrl: cfg.rpcUrl, ws: false });
   const gw = new RisePhoenixGateway(client, cfg.traderPdaIndex);
-  const rpc = createSolanaRpc(cfg.rpcUrl);
+  const rpc = blockhashRpc(cfg.rpcUrls);
   out(`Weekend Shield doctor \xB7 ${(/* @__PURE__ */ new Date()).toISOString()} \xB7 node ${process.version}`);
-  out(`RPC ${cfg.rpcUrl.replace(/api-key=[^&]+/, "api-key=***")} \xB7 Phoenix ${cfg.phoenixApiUrl} \xB7 wallet ${owner || "(none: pass your address for account checks)"}`);
+  out(`RPC ${cfg.rpcUrls.map((u) => new URL(u).host).join(" \u2192 ")} \xB7 Phoenix ${cfg.phoenixApiUrl} \xB7 wallet ${owner || "(none: pass your address for account checks)"}`);
   out("");
   await step("Solana RPC", async () => {
+    for (const u of cfg.rpcUrls) {
+      const host = new URL(u).host;
+      try {
+        const r = await rpcCall([u], "getLatestBlockhash", []);
+        ok(`RPC ${host}`, `blockhash ${r.value.blockhash.slice(0, 8)}\u2026`);
+      } catch (e4) {
+        warn(`RPC ${host}`, `${e4.message.slice(0, 120)} (the next RPC in the list is used automatically)`);
+      }
+    }
     const { value } = await rpc.getLatestBlockhash().send();
-    ok("Solana RPC", `blockhash ${value.blockhash.slice(0, 8)}\u2026`);
+    ok("Solana RPC with fallback", `blockhash ${value.blockhash.slice(0, 8)}\u2026`);
   });
   await step("xStock mints", async () => {
     for (const x of cfg.xstocks) {
@@ -47166,7 +47205,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         fail(`mint ${x.xstock}`, "not a valid address");
         continue;
       }
-      const r = await rpcCall(cfg.rpcUrl, "getAccountInfo", [x.mint, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]);
+      const r = await rpcCall(cfg.rpcUrls, "getAccountInfo", [x.mint, { encoding: "base64", dataSlice: { offset: 0, length: 0 } }]);
       const prog = r.value?.owner;
       const price = await jupiterPrice(x.mint, cfg.jupApiKey);
       if (!prog) fail(`mint ${x.xstock}`, "account not found on chain");
@@ -47234,7 +47273,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
           if (Date.now() - t0 > 35e3 || seen.size >= 30) break outer;
           const sig = f.transactionSignature;
           if (!sig) continue;
-          const tx = await rpcCall(cfg.rpcUrl, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
+          const tx = await rpcCall(cfg.rpcUrls, "getTransaction", [sig, { encoding: "json", maxSupportedTransactionVersion: 0 }]).catch(() => null);
           const payer = tx?.transaction?.message?.accountKeys?.[0];
           if (!payer || seen.has(payer)) continue;
           seen.add(payer);
@@ -47260,7 +47299,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
     if (!isPubkey(owner)) fail("wallet", "not a valid Solana address");
     else {
       if (!sampleMode) await step("wallet holdings", async () => {
-        const h = matchHoldings(await getTokenBalances(cfg.rpcUrl, owner), cfg.xstocks);
+        const h = matchHoldings(await getTokenBalances(cfg.rpcUrls, owner), cfg.xstocks);
         (h.length ? ok : warn)("wallet holdings", h.length ? h.map((x) => `${x.xstock} ${x.amount}`).join(", ") : "no supported xStock in this wallet (hedging will be refused: buy a little NVDAx first)");
       });
       let collateral = 0;
@@ -47285,7 +47324,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
       await step("SIMULATED $1 USDC deposit (not signed, not sent)", async () => {
         const ixs = await gw.buildCollateralIxs({ owner, usd: 1, direction: "deposit" });
         const { tx, size } = await buildUnsignedTx(rpc, ixs, address(owner));
-        const sim = await rpcCall(cfg.rpcUrl, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
+        const sim = await rpcCall(cfg.rpcUrls, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
         if (sim.value.err === null) ok("SIMULATED $1 deposit", `${ixs.length} ixs, ${size} bytes \u2014 would succeed`);
         else warn("SIMULATED $1 deposit", `${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)} (expected if the wallet has no USDC)
         ${(sim.value.logs ?? []).slice(-8).join("\n        ")}`);
@@ -47299,7 +47338,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         const m = await gw.getMarket(base);
         const ixs = await gw.buildUnwindIxs({ owner, market: m, position: pos, limitPrice: m.markPrice * (1 + cfg.slippageBps / 1e4) });
         const { tx, size } = await buildUnsignedTx(rpc, ixs, address(owner));
-        const sim = await rpcCall(cfg.rpcUrl, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
+        const sim = await rpcCall(cfg.rpcUrls, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
         const kind = pos.subaccountIndex > 0 ? "ISOLATED (close + margin sweep to parent)" : "cross";
         if (sim.value.err === null) ok("SIMULATED close", `${m.symbol} short ${pos.baseUnits}, ${kind}, subaccount ${pos.subaccountIndex}: ${ixs.length} ixs, ${size} bytes, ${sim.value.unitsConsumed ?? "?"} CU \u2014 would succeed`);
         else fail("SIMULATED close", `${m.symbol} ${kind}: ${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)}
@@ -47310,7 +47349,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         const s2 = sizeHedge(10, 2, m.markPrice, cfg.slippageBps);
         const { ixs } = await gw.buildHedgeIxs({ owner, market: m, qty: s2.qty, limitPrice: s2.limitPrice, transferAmount: s2.transferAmount });
         const { tx, size } = await buildUnsignedTx(rpc, ixs, address(owner));
-        const sim = await rpcCall(cfg.rpcUrl, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
+        const sim = await rpcCall(cfg.rpcUrls, "simulateTransaction", [tx, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true }]);
         const logs = (sim.value.logs ?? []).slice(-12).join("\n        ");
         if (sim.value.err === null) ok("SIMULATED $10 hedge", `${ixs.length} ixs, ${size} bytes, ${sim.value.unitsConsumed ?? "?"} CU \u2014 would succeed`);
         else (collateral < 6 ? warn : fail)("SIMULATED $10 hedge", `${ixs.length} ixs, ${size} bytes, error ${short(sim.value.err)}${collateral < 6 ? " (expected without USDC in Phoenix)" : ""}
@@ -47357,7 +47396,7 @@ var handlers = (d) => {
   const xstockFor = (phoenixSym) => d.cfg.xstocks.find((x) => x.phoenix.toUpperCase() === phoenixSym.toUpperCase());
   const holdings = async (owner) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    let list = matchHoldings(await d.getBalances(d.cfg.rpcUrl, owner), d.cfg.xstocks).filter((h) => allowed(h.phoenix));
+    let list = matchHoldings(await d.getBalances(d.cfg.rpcUrls, owner), d.cfg.xstocks).filter((h) => allowed(h.phoenix));
     if (list.length === 0 && d.cfg.demoMode) list = [demoHolding(d.cfg.xstocks)];
     return { owner, holdings: list };
   };
@@ -47394,7 +47433,7 @@ var handlers = (d) => {
     const h = validateHedge(body, d.cfg);
     const m = await d.phoenix.getMarket(h.symbol);
     if (/clos|halt|pause|settl|delist/i.test(m.status ?? "")) throw new ValidationError(`market ${m.symbol} is not active (${m.status})`);
-    const balances = await d.getBalances(d.cfg.rpcUrl, h.owner);
+    const balances = await d.getBalances(d.cfg.rpcUrls, h.owner);
     const owned = matchHoldings(balances, d.cfg.xstocks).find((x) => x.phoenix === h.symbol);
     const xs = xstockFor(h.symbol);
     const unitPrice = (xs && xs.mint !== "FILL_ME" ? await d.price(xs.mint, d.cfg.jupApiKey) : null) ?? m.markPrice;
@@ -47440,7 +47479,7 @@ var handlers = (d) => {
   };
   const positions = async (owner) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner).catch(() => [])]);
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
     const held = matchHoldings(balances, d.cfg.xstocks);
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
@@ -47465,7 +47504,7 @@ var handlers = (d) => {
   const buildCollateral = async (body) => {
     const owner = body?.owner;
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
-    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrl, owner)]);
+    const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner)]);
     if (!t.exists) throw new ValidationError("No Phoenix account for this wallet yet. Open phoenix.trade once to create it, then come back.");
     const v = validateCollateralMove(body, walletUsdc(balances), t.availableCollateralUsd, Math.max(d.cfg.maxNotionalUsd, 100));
     const ixs = await d.phoenix.buildCollateralIxs(v);
@@ -47542,7 +47581,7 @@ var handlers = (d) => {
   const send2 = async (body) => {
     const s2 = body?.signedTx;
     if (typeof s2 !== "string" || s2.length < 100 || s2.length > 4e3) throw new ValidationError("signedTx must be base64");
-    const signature = await d.send(d.cfg.rpcUrl, s2);
+    const signature = await d.send(d.cfg.rpcUrls, s2);
     return { signature, explorer: `https://solscan.io/tx/${signature}` };
   };
   return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, weekendStats, receipts, receipt, reminder };
@@ -47635,7 +47674,7 @@ var makeServer = (d) => createServer(createRequestHandler(d, { serveStatic: true
 var prodDeps = (cfg) => ({
   cfg,
   phoenix: createGateway(cfg.phoenixApiUrl, cfg.rpcUrl, cfg.traderPdaIndex),
-  rpc: createSolanaRpc(cfg.rpcUrl),
+  rpc: blockhashRpc(cfg.rpcUrls),
   getBalances: getTokenBalances,
   price: jupiterPrice,
   send: sendRawTx

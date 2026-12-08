@@ -12,7 +12,10 @@ export interface XStockEntry {
 }
 
 export interface Config {
+  /** Primary RPC (also given to the Phoenix SDK). */
   rpcUrl: string;
+  /** Primary + fallbacks, tried in order on rate limits / network errors. */
+  rpcUrls: string[];
   phoenixApiUrl: string;
   port: number;
   maxNotionalUsd: number;
@@ -47,8 +50,14 @@ const numEnv = (env: NodeJS.ProcessEnv, k: string, d: number): number => {
 export const loadXStocks = (path = join(ROOT, "config", "xstocks.json")): XStockEntry[] =>
   (JSON.parse(readFileSync(path, "utf8")) as { tokens: XStockEntry[] }).tokens;
 
+/** RPC_URL first (a private one, e.g. Helius, is best), then RPC_FALLBACKS, then free public endpoints. */
+const PUBLIC_RPCS = ["https://solana-rpc.publicnode.com", "https://solana.drpc.org", "https://api.mainnet-beta.solana.com"];
+const rpcUrlsFrom = (env: NodeJS.ProcessEnv): string[] =>
+  [...new Set([env.RPC_URL, ...(env.RPC_FALLBACKS ?? "").split(","), ...PUBLIC_RPCS].map((x) => (x ?? "").trim()).filter(Boolean))];
+
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => ({
-  rpcUrl: env.RPC_URL || "https://api.mainnet-beta.solana.com",
+  rpcUrl: rpcUrlsFrom(env)[0]!,
+  rpcUrls: rpcUrlsFrom(env),
   phoenixApiUrl: env.PHOENIX_API_URL || "https://perp-api.phoenix.trade",
   port: numEnv(env, "PORT", 8787),
   maxNotionalUsd: numEnv(env, "MAX_NOTIONAL_USD", 2000),
