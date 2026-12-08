@@ -1,6 +1,6 @@
 # Weekend Shield
 
-**Live:** https://weekend-shield.vercel.app · **Live check:** https://weekend-shield.vercel.app/doctor.html
+**Live:** https://weekend-shield.vercel.app (opens a wallet-free preview with live Phoenix data; connect in Solflare to hedge) · **Live check:** https://weekend-shield.vercel.app/doctor.html
 
 **One-tap weekend and earnings-gap protection for people who hold tokenized stocks on Solana — inside Solflare, signed by you.**
 

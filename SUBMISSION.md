@@ -10,7 +10,7 @@ One-tap weekend & earnings-gap protection for xStocks holders: a small Phoenix p
 **Track / tags:** Perps · Phoenix · Solflare · RWA / tokenized equities
 
 **Links**
-- Live app (open in Solflare or any browser): https://weekend-shield.vercel.app
+- Live app: https://weekend-shield.vercel.app (any browser shows a live preview without a wallet; open in Solflare to hedge)
 - Live self-check against mainnet: https://weekend-shield.vercel.app/doctor.html
 - Code: https://github.com/umutdelek1/weekend-shield
 - Demo video: <VIDEO_URL>
