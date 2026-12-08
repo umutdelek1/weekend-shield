@@ -11,16 +11,21 @@ export type RpcUrls = string | readonly string[];
 export const rpcList = (u: RpcUrls): string[] =>
   (typeof u === "string" ? u.split(",") : [...u]).map((x) => x.trim()).filter(Boolean);
 
-const RETRYABLE = /rate limit|too many|429|timeout|timed out|fetch failed|ECONN|ENOTFOUND|socket|503|502|504/i;
+// "blocked"/403/401/api-key: a public endpoint refusing this method or this IP (verified live Dec 8: publicnode answers
+// getTokenAccountsByOwner from Vercel with "Request blocked"), so the next endpoint is tried.
+const RETRYABLE = /rate limit|too many|429|timeout|timed out|fetch failed|ECONN|ENOTFOUND|socket|503|502|504|blocked|forbidden|403|401|unauthori[sz]ed|api key|not allowed/i;
 
 /**
- * JSON-RPC with fallback: on a network error, HTTP 429/5xx or a rate-limit error, the next URL is tried.
+ * JSON-RPC with fallback: on a network error, HTTP 401/403/429/5xx, a rate-limit or a "blocked" error, the next URL is
+ * tried; if every URL failed that way, the list is tried once more after a short pause (public RPCs rate-limit in bursts).
  * Verified live Dec 8 2026: api.mainnet-beta.solana.com returns 429 to shared serverless IPs.
  * Real RPC errors (bad params, blockhash not found, …) are thrown as-is.
  */
 export const rpcCall = async <T>(urls: RpcUrls, method: string, params: unknown[], f: Fetch = fetch): Promise<T> => {
   const list = rpcList(urls);
   let last: unknown = new Error("no RPC URL configured");
+  for (let pass = 0; pass < 2; pass++) {
+  if (pass) await new Promise((r) => setTimeout(r, 700));
   for (const url of list) {
     try {
       const res = await f(url, {
@@ -29,7 +34,7 @@ export const rpcCall = async <T>(urls: RpcUrls, method: string, params: unknown[
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
         signal: AbortSignal.timeout(10_000),
       });
-      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+      if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
       const j = (await res.json()) as { result?: T; error?: { code?: number; message: string } };
       if (j.error) {
         const e = new Error(`RPC ${method}: ${j.error.message}`);
@@ -42,6 +47,7 @@ export const rpcCall = async <T>(urls: RpcUrls, method: string, params: unknown[
       const retry = (e as { retry?: boolean }).retry ?? RETRYABLE.test(String((e as Error)?.message ?? e));
       if (!retry) throw e;
     }
+  }
   }
   throw last;
 };

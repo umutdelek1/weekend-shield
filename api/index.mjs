@@ -47207,30 +47207,33 @@ var createGateway = (apiUrl, rpcUrl, pdaIndex) => new RisePhoenixGateway(createP
 var TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 var TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 var rpcList = (u) => (typeof u === "string" ? u.split(",") : [...u]).map((x) => x.trim()).filter(Boolean);
-var RETRYABLE = /rate limit|too many|429|timeout|timed out|fetch failed|ECONN|ENOTFOUND|socket|503|502|504/i;
+var RETRYABLE = /rate limit|too many|429|timeout|timed out|fetch failed|ECONN|ENOTFOUND|socket|503|502|504|blocked|forbidden|403|401|unauthori[sz]ed|api key|not allowed/i;
 var rpcCall = async (urls, method, params, f = fetch) => {
   const list = rpcList(urls);
   let last = new Error("no RPC URL configured");
-  for (const url2 of list) {
-    try {
-      const res = await f(url2, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(1e4)
-      });
-      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status} from ${new URL(url2).host}`);
-      const j = await res.json();
-      if (j.error) {
-        const e4 = new Error(`RPC ${method}: ${j.error.message}`);
-        if (j.error.code === -32429 || j.error.code === -32005 || RETRYABLE.test(j.error.message)) throw Object.assign(e4, { retry: true });
-        throw Object.assign(e4, { retry: false });
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass) await new Promise((r) => setTimeout(r, 700));
+    for (const url2 of list) {
+      try {
+        const res = await f(url2, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          signal: AbortSignal.timeout(1e4)
+        });
+        if (res.status === 429 || res.status === 401 || res.status === 403 || res.status >= 500) throw new Error(`HTTP ${res.status} from ${new URL(url2).host}`);
+        const j = await res.json();
+        if (j.error) {
+          const e4 = new Error(`RPC ${method}: ${j.error.message}`);
+          if (j.error.code === -32429 || j.error.code === -32005 || RETRYABLE.test(j.error.message)) throw Object.assign(e4, { retry: true });
+          throw Object.assign(e4, { retry: false });
+        }
+        return j.result;
+      } catch (e4) {
+        last = e4;
+        const retry = e4.retry ?? RETRYABLE.test(String(e4?.message ?? e4));
+        if (!retry) throw e4;
       }
-      return j.result;
-    } catch (e4) {
-      last = e4;
-      const retry = e4.retry ?? RETRYABLE.test(String(e4?.message ?? e4));
-      if (!retry) throw e4;
     }
   }
   throw last;

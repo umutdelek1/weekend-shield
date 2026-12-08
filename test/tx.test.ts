@@ -32,6 +32,18 @@ describe("RPC fallback", () => {
     const bad = (async () => Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid params" } })) as unknown as typeof fetch;
     await expect(rpcCall(["https://x.test", "https://y.test"], "getSlot", [], bad)).rejects.toThrow(/Invalid params/);
   });
+  it("falls back when a public RPC blocks the method, and retries the list once after a pause", async () => {
+    const { rpcCall } = await import("../src/solana.js");
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      calls.push(url);
+      if (url.includes("a.test")) return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "Request blocked" } });
+      if (url.includes("b.test") && calls.length < 3) return new Response("forbidden", { status: 403 });
+      return Response.json({ jsonrpc: "2.0", id: 1, result: 7 });
+    }) as unknown as typeof fetch;
+    expect(await rpcCall<number>(["https://a.test", "https://b.test"], "getTokenAccountsByOwner", [], f)).toBe(7);
+    expect(calls).toEqual(["https://a.test", "https://b.test", "https://a.test", "https://b.test"]);
+  });
   it("orders RPC_URL, RPC_FALLBACKS, then public endpoints without duplicates", async () => {
     const { loadConfig } = await import("../src/config.js");
     const c = loadConfig({ RPC_URL: "https://my.rpc", RPC_FALLBACKS: "https://two.rpc, https://solana-rpc.publicnode.com" } as NodeJS.ProcessEnv);
