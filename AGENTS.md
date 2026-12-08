@@ -59,7 +59,7 @@ src/doctor.ts   live self-check library (runDoctor); CLI: src/doctor-cli.ts; web
 src/vercel-entry.ts  Vercel function entry -> api/index.mjs (bundle)
 src/config.ts   env + config/xstocks.json
 web/            no-build front-end: index.html + app.js (main), receipt.html + receipt.js (shareable receipt)
-test/           vitest: core.test.ts, server.test.ts
+test/           vitest: core.test.ts, portfolio.test.ts, server.test.ts, tx.test.ts (78 tests)
 ```
 **API:**
 - GET: `/api/risk?owner` (whole-wallet exposure, read-only, any address), `/api/compare` (all xStocks side by side), `/api/config`, `/api/doctor?owner|sample=1`, `/api/status?sig`, `/api/quote?symbol&notional&leverage` (wallet-free sizing/summary), `/api/holdings?owner`, `/api/market?symbol`, `/api/positions?owner` (adds coverage %, liquidation distance, wallet USDC), `/api/replay`, `/api/weekend-stats?symbol&weeks`, `/api/receipts?owner`, `/api/receipt?owner&id`, `/api/reminder.ics?symbol`
@@ -73,7 +73,7 @@ test/           vitest: core.test.ts, server.test.ts
 - `api.orders().placeIsolatedMarketOrderEnhanced`
 - `ixs.buildPlaceMarketOrder` (ReduceOnly packet), `ixs.buildTransferCollateralChildToParent`, `ixs.buildDepositIxs` / `buildWithdrawIxs`
 
-## 6. Remaining uncertainties (`grep -rn "TODO(live)" src`)
+## 6. Remaining uncertainties
 - ~~Isolated close + child→parent margin sweep~~ **verified Dec 8** by on-chain simulation on a real isolated short (subaccount 1, 4 ixs, 606 B): would succeed. Still worth eyeballing on the first real close: free collateral should rise by the hedge margin ± P&L. Verify on the first real close: the margin should return to subaccount 0.
 - Deposit + hedge never fit one transaction (746 B + 670 B > 1232 B). The UI therefore always uses two approvals; this is expected.
 - Optional: set a private `RPC_URL` (e.g. a free Helius key) as a Vercel env var for more headroom (Vercel → Project → Settings → Environment Variables, then redeploy).
@@ -100,7 +100,6 @@ npm run smoke               # after a deploy: 10 checks against the live site
 ```
 
 ## 9. Deliberately out of scope (roadmap)
-- Earnings calendar: no reliable free source; wrong dates would mislead users.
 - Auto-unwind through a delegated key: needs a careful permission design.
 - Wallet Standard support for wallets beyond Solflare / `window.solana`.
 - Revenue: a builder/referral fee where the venue supports it.

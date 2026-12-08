@@ -7,7 +7,8 @@
  *   - api.orders().placeIsolatedMarketOrderEnhanced(PlaceIsolatedMarketOrderRequest) (transferAmount, maxPriceInTicks)
  *   - api.traders().getTraderStateSnapshot(owner, {traderPdaIndex})
  *   - ixs.buildPlaceMarketOrder (+ OrderFlags.ReduceOnly packet), ixs.buildTransferCollateralChildToParent
- * Items marked TODO(live) could not be verified offline (no network from the build machine).
+ * Assumptions first marked TODO(live) were checked against mainnet on Dec 8 2026 by src/doctor.ts (live data + simulateTransaction);
+ * the comments below say which are verified and which remain open.
  */
 import {
   baseUnitsToBaseLotsWithMarketParams,
@@ -125,7 +126,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
   async getMarket(symbol: string): Promise<MarketInfo> {
     const s = await this.resolveSymbol(symbol);
     const m = (await this.markets()).find((x) => x.symbol === s)!;
-    // TODO(live): prefer an explicit mark price field if getMarkets/exchange exposes one; mid is a proxy.
+    // Open: prefer an explicit mark price field if getMarkets/exchange exposes one; mid is a proxy.
     const ob = await withRetry(() => this.client.api.orderbook().getOrderbook(s));
     const bid = ob.bids.map((l) => Number(l[0])).sort((a, b) => b - a)[0];
     const ask = ob.asks.map((l) => Number(l[0])).sort((a, b) => a - b)[0];
@@ -169,7 +170,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
   }
 
   async getTrader(owner: string): Promise<TraderView> {
-    // TODO(live): the snapshot throws/404s for a wallet that never used Phoenix; treated as empty.
+    // The snapshot throws/404s for a wallet that never used Phoenix; treated as empty.
     let subs: RawSub[];
     try {
       const res = await withRetry(() => this.client.api.traders().getTraderStateSnapshot(owner, { traderPdaIndex: this.pdaIndex }));
@@ -187,7 +188,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
       authority: p.owner,
       feePayer: p.owner,
       symbol: p.market.symbol,
-      // TODO(live): isolated v2 path takes "buy"/"sell" strings per SDK README examples.
+      // Verified live Dec 8 2026 (simulated $10 isolated hedge: would succeed): the isolated v2 path takes "buy"/"sell" strings.
       side: "sell",
       numBaseLots: Number(baseUnitsToBaseLotsWithMarketParams(dec(p.qty), params)),
       // IOC within the limit; may fill partially (the hedge is then smaller, margin unchanged). For a sell this is the lowest acceptable price.
@@ -231,7 +232,7 @@ export class RisePhoenixGateway implements PhoenixGateway {
     const ixs = [...computeBudgetIxs(1_200_000), ...flat(await this.client.ixs.buildPlaceMarketOrder({ ...base, orderPacket: packet }))];
     if (p.position.subaccountIndex > 0) {
       // Margin goes back to the Phoenix parent account (withdraw to wallet from Phoenix app).
-      // TODO(live): confirm the sweep succeeds in the same tx right after the close fills.
+      // Verified live Dec 8 2026 (simulated close of a real isolated short, 606 B): the sweep succeeds in the same tx.
       ixs.push(
         ...flat(
           await this.client.ixs.buildTransferCollateralChildToParent({

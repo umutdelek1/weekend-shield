@@ -47096,7 +47096,7 @@ var txSize = (ixs, feePayer) => getTransactionEncoder().encode(
 var buildUnsignedTx = async (rpc, ixs, feePayer) => {
   const size = txSize(ixs, feePayer);
   if (size > MAX_TX_BYTES) {
-    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}). TODO(live): split into two transactions.`);
+    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}): Solana's limit. Split it into two transactions.`);
   }
   const { value: lifetime } = await rpc.getLatestBlockhash().send();
   return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime)), size };
@@ -47203,7 +47203,7 @@ var RisePhoenixGateway = class {
       authority: p.owner,
       feePayer: p.owner,
       symbol: p.market.symbol,
-      // TODO(live): isolated v2 path takes "buy"/"sell" strings per SDK README examples.
+      // Verified live Dec 8 2026 (simulated $10 isolated hedge: would succeed): the isolated v2 path takes "buy"/"sell" strings.
       side: "sell",
       numBaseLots: Number(baseUnitsToBaseLotsWithMarketParams(dec(p.qty), params)),
       // IOC within the limit; may fill partially (the hedge is then smaller, margin unchanged). For a sell this is the lowest acceptable price.

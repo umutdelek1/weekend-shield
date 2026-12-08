@@ -117,7 +117,7 @@ export const handlers = (d: Deps) => {
   const buildHedge = async (body: unknown) => {
     const h = validateHedge(body, d.cfg);
     const m = await d.phoenix.getMarket(h.symbol);
-    // TODO(live): exact status strings unknown; block only obviously closed states.
+    // Phoenix reports "active" for open markets (verified live Dec 8 2026); block only obviously closed states.
     if (/clos|halt|pause|settl|delist/i.test(m.status ?? "")) throw new ValidationError(`market ${m.symbol} is not active (${m.status})`);
     // Only real holdings count here (never the DEMO card): no naked shorts.
     const balances = await d.getBalances(d.cfg.rpcUrls, h.owner);

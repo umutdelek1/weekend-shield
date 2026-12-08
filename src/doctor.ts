@@ -1,6 +1,6 @@
 /**
  * Live self-check, shared by the CLI (`npm run doctor -- <wallet>`) and the web page (/doctor.html -> GET /api/doctor).
- * Verifies every assumption marked TODO(live) against the real Phoenix / Solana / Jupiter APIs, and simulates a $1 deposit
+ * Verifies every live assumption (originally marked TODO(live)) against the real Phoenix / Solana / Jupiter APIs, and simulates a $1 deposit
  * and a $10 hedge on-chain (simulateTransaction, sigVerify off). Nothing is ever signed or sent.
  */
 import { address } from "@solana/kit";

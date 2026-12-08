@@ -65,7 +65,7 @@ export const txSize = (ixs: Ix[], feePayer: Address): number =>
 export const buildUnsignedTx = async (rpc: Rpc, ixs: Ix[], feePayer: Address): Promise<{ tx: string; size: number }> => {
   const size = txSize(ixs, feePayer);
   if (size > MAX_TX_BYTES) {
-    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}). TODO(live): split into two transactions.`);
+    throw new Error(`Transaction is ${size} bytes (> ${MAX_TX_BYTES}): Solana's limit. Split it into two transactions.`);
   }
   const { value: lifetime } = await rpc.getLatestBlockhash().send();
   return { tx: getBase64EncodedWireTransaction(compileIxs(ixs, feePayer, lifetime as Lifetime)), size };

@@ -6,7 +6,7 @@ import type { XStockEntry } from "./config.js";
 
 export const MIN_RATIO = 0.25;
 export const MAX_RATIO = 1;
-/** Assumed maintenance-margin fraction for the liquidation-distance estimate. TODO(live): read per-market value. */
+/** Assumed maintenance-margin fraction for the liquidation-distance estimate (the SDK's estimatedLiquidationPriceUsd overrides it for a built hedge). TODO: read the per-market value. */
 export const ASSUMED_MMR = 0.05;
 /** Hours from Friday US close (21:00 UTC) to Monday US open (14:30 UTC), used for the funding-cost estimate. */
 export const WEEKEND_HOURS = 65.5;
@@ -255,7 +255,7 @@ const gapEndingAt = (sorted: Bar[], reopenT: number): WeekendGap | null => {
  * Friday US cash close -> Monday US cash open (daylight-time aware). Phoenix RWA perps keep
  * trading on internal pricing while US markets are closed and snap to the external price when
  * they reopen, so a Sunday-evening reading would miss the snap. Uses mark prices when present.
- * (US market holidays are not modelled: on a holiday Monday the "open" is the perp's internal price.)
+ * NYSE holidays and early closes are handled: see reopenAfter (holiday Mondays) and usSessionCloseUtc (half days).
  */
 export const lastWeekendGap = (bars: Bar[], now = Date.now()): WeekendGap | null => weekendGaps(bars, now, 1)[0] ?? null;
 
