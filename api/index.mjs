@@ -47233,9 +47233,8 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
   await step("Phoenix markets", async () => {
     markets = await client.api.markets().getMarkets();
     ok("Phoenix markets", `${markets.length} markets`);
-    out(`      all symbols: ${markets.map((m) => m.symbol).join(", ")}`);
+    out(`      allow-listed found: ${cfg.allowedSymbols.filter((x) => markets.some((m) => m.symbol === x)).join(", ")} (of ${markets.length} markets)`);
     out(`      status values seen: ${[...new Set(markets.map((m) => m.marketStatus))].join(", ")}`);
-    out(`      first market raw: ${short(markets[0], 900)}`);
   });
   const resolved = {};
   for (const sym of cfg.allowedSymbols) {
@@ -47328,7 +47327,7 @@ var runDoctor = async (cfg, owner = "", log2 = () => {
         const t = await gw.getTrader(owner);
         collateral = t.availableCollateralUsd;
         if (!t.exists) return warn("Phoenix account", "no Phoenix account for this wallet yet: register + deposit USDC at phoenix.trade");
-        (collateral >= 6 ? ok : warn)("Phoenix account", `free collateral $${collateral.toFixed(2)}, open positions: ${t.positions.map((p) => `${p.symbol} ${p.baseUnits}`).join(", ") || "none"}`);
+        (collateral >= 6 ? ok : warn)("Phoenix account", `free collateral $${collateral.toFixed(2)}, open positions: ${t.positions.length ? t.positions.slice(0, 8).map((p) => `${p.symbol} ${p.baseUnits}`).join(", ") + (t.positions.length > 8 ? ` \u2026 (+${t.positions.length - 8} more)` : "") : "none"}`);
       });
       await step("position history API", async () => {
         const ps = await gw.listPositions(owner, { limit: 5 });
