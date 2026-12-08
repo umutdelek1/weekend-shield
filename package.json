@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "doctor": "tsx src/doctor.ts"
+    "doctor": "tsx src/doctor-cli.ts",
+    "build:vercel": "esbuild src/vercel-entry.ts --bundle --platform=node --target=node20 --format=esm --outfile=api/index.mjs --banner:js=\"import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" --log-level=warning"
   },
   "license": "MIT",
   "dependencies": {
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

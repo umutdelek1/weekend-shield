@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "echo 'api/index.mjs is prebuilt (npm run build:vercel); nothing to install'",
+  "buildCommand": "echo 'static site in web/, function prebuilt in api/index.mjs'",
+  "outputDirectory": "web",
+  "functions": {
+    "api/index.mjs": { "includeFiles": "config/**", "maxDuration": 60 }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index.mjs?__path=:path*" }
+  ],
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+    ] }
+  ]
+}

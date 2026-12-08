@@ -1,26 +1,23 @@
 /**
- * Live self-check. Run:  npm run doctor            (market data only)
- *                        npm run doctor -- <WALLET> (also your account + a SIMULATED $10 hedge, nothing is signed or sent)
- * It verifies every assumption marked TODO(live) against the real Phoenix / Solana / Jupiter APIs and writes
- * doctor-report.txt. Paste that file's content back if anything says FAIL or WARN.
+ * Live self-check, shared by the CLI (`npm run doctor -- <wallet>`) and the web page (/doctor.html -> GET /api/doctor).
+ * Verifies every assumption marked TODO(live) against the real Phoenix / Solana / Jupiter APIs, and simulates a $1 deposit
+ * and a $10 hedge on-chain (simulateTransaction, sigVerify off). Nothing is ever signed or sent.
  */
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { address, createSolanaRpc } from "@solana/kit";
 import { createPhoenixClient } from "@ellipsis-labs/rise";
-import { loadConfig, loadDotEnv, ROOT } from "./config.js";
+import type { Config } from "./config.js";
 import { fundingIntervalHours, fundingStats, gapStats, isPubkey, matchHoldings, sizeHedge, weekendGaps } from "./core.js";
 import { RisePhoenixGateway } from "./phoenix.js";
 import { getTokenBalances, jupiterPrice, rpcCall, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "./solana.js";
 import { buildUnsignedTx } from "./tx.js";
 
-loadDotEnv();
-const cfg = loadConfig();
-const owner = process.argv[2] ?? "";
+export interface DoctorResult { lines: string[]; fails: number; warns: number; report: string }
+
+export const runDoctor = async (cfg: Config, owner = "", log: (s: string) => void = () => {}): Promise<DoctorResult> => {
 const lines: string[] = [];
 let fails = 0;
 let warns = 0;
-const out = (s: string) => { lines.push(s); console.log(s); };
+const out = (s: string) => { lines.push(s); log(s); };
 const ok = (name: string, detail = "") => out(`PASS  ${name}${detail ? "  — " + detail : ""}`);
 const warn = (name: string, detail: string) => { warns++; out(`WARN  ${name}  — ${detail}`); };
 const fail = (name: string, detail: string) => { fails++; out(`FAIL  ${name}  — ${detail}`); };
@@ -34,7 +31,7 @@ const gw = new RisePhoenixGateway(client, cfg.traderPdaIndex);
 const rpc = createSolanaRpc(cfg.rpcUrl);
 
 out(`Weekend Shield doctor · ${new Date().toISOString()} · node ${process.version}`);
-out(`RPC ${cfg.rpcUrl} · Phoenix ${cfg.phoenixApiUrl} · wallet ${owner || "(none: pass your address for account checks)"}`);
+out(`RPC ${cfg.rpcUrl.replace(/api-key=[^&]+/, "api-key=***")} · Phoenix ${cfg.phoenixApiUrl} · wallet ${owner || "(none: pass your address for account checks)"}`);
 out("");
 
 await step("Solana RPC", async () => {
@@ -144,6 +141,6 @@ if (owner) {
 }
 
 out("");
-out(`RESULT: ${fails} FAIL, ${warns} WARN. ${fails + warns ? "Paste doctor-report.txt to Claude." : "All good: you can record the demo."}`);
-writeFileSync(join(ROOT, "doctor-report.txt"), lines.join("\n") + "\n");
-process.exit(fails ? 1 : 0);
+out(`RESULT: ${fails} FAIL, ${warns} WARN. ${fails + warns ? "Send this report to Claude / your agent." : "All good: you can record the demo."}`);
+return { lines, fails, warns, report: lines.join("\n") + "\n" };
+};

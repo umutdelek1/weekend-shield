@@ -13,6 +13,7 @@ import {
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
 import { getTokenBalances, jupiterPrice, sendRawTx } from "./solana.js";
+import { runDoctor } from "./doctor.js";
 import { buildUnsignedTx, type Rpc } from "./tx.js";
 
 export interface Deps {
@@ -30,6 +31,14 @@ const json = (res: ServerResponse, code: number, body: unknown) => {
 };
 
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
+  // Vercel's Node runtime may already have parsed the body.
+  const pre = (req as IncomingMessage & { body?: unknown }).body;
+  if (pre !== undefined && pre !== null && pre !== "") {
+    if (typeof pre === "string" || Buffer.isBuffer(pre)) {
+      try { return JSON.parse(String(pre)); } catch { throw new ValidationError("invalid JSON"); }
+    }
+    return pre;
+  }
   let s = "";
   for await (const c of req) {
     s += c;
@@ -268,17 +277,25 @@ const limiter = (perMinute: number) => {
   };
 };
 
-export const makeServer = (d: Deps) => {
+/** One request handler for both the local node:http server and the Vercel function (api/index.mjs). */
+export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = {}) => {
   const h = handlers(d);
   const allow = limiter(30);
+  const allowDoctor = limiter(6);
   const webDir = join(ROOT, "web");
-  return createServer(async (req, res) => {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<unknown> => {
     const url = new URL(req.url ?? "/", "http://x");
+    // Vercel rewrite /api/:path* -> /api?__path=:path* (in case the platform hands us the rewritten URL)
+    const viaRewrite = url.searchParams.get("__path");
+    if (viaRewrite !== null && /^\/api(\/index(\.mjs|\.js)?)?\/?$/.test(url.pathname)) {
+      url.pathname = `/api/${viaRewrite}`;
+      url.searchParams.delete("__path");
+    }
     const q = (k: string) => url.searchParams.get(k) ?? "";
     try {
       if (url.pathname.startsWith("/api/")) {
         const route = `${req.method} ${url.pathname}`;
-        if (req.method === "POST" && !allow(req.socket.remoteAddress ?? "?")) return json(res, 429, { error: "Too many requests, wait a minute." });
+        if (req.method === "POST" && !allow(ip(req))) return json(res, 429, { error: "Too many requests, wait a minute." });
         switch (route) {
           case "GET /api/config":
             return json(res, 200, { caps: { maxNotionalUsd: d.cfg.maxNotionalUsd, maxLeverage: d.cfg.maxLeverage }, allowedSymbols: d.cfg.allowedSymbols, publicBaseUrl: d.cfg.publicBaseUrl, demoMode: d.cfg.demoMode });
@@ -286,6 +303,12 @@ export const makeServer = (d: Deps) => {
           case "GET /api/market": return json(res, 200, await h.market(q("symbol")));
           case "GET /api/positions": return json(res, 200, await h.positions(q("owner")));
           case "GET /api/replay": return json(res, 200, await h.replay(q("symbol"), Number(q("value")) || 1000, Number(q("ratio")) || 1));
+          case "GET /api/doctor": {
+            if (!allowDoctor(ip(req))) return json(res, 429, { error: "Too many checks, wait a minute." });
+            const owner = q("owner");
+            if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
+            return json(res, 200, await runDoctor(d.cfg, owner));
+          }
           case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8));
           case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));
@@ -301,6 +324,7 @@ export const makeServer = (d: Deps) => {
           default: return json(res, 404, { error: "not found" });
         }
       }
+      if (!opts.serveStatic) return json(res, 404, { error: "not found" });
       const rel = normalize(url.pathname === "/" ? "/index.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
       const file = join(webDir, rel);
       if (!file.startsWith(webDir)) return json(res, 403, { error: "forbidden" });
@@ -312,21 +336,29 @@ export const makeServer = (d: Deps) => {
       const msg = e instanceof Error ? e.message : String(e);
       json(res, e instanceof ValidationError ? 400 : 502, { error: msg, ...(e instanceof ValidationError && e.data ? { data: e.data } : {}) });
     }
-  });
+  };
 };
 
-const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop()!);
+const ip = (req: IncomingMessage): string =>
+  String(req.headers["x-forwarded-for"] ?? "").split(",")[0]!.trim() || req.socket?.remoteAddress || "?";
+
+export const makeServer = (d: Deps) => createServer(createRequestHandler(d, { serveStatic: true }));
+
+/** Production dependencies (real RPC, Phoenix, Jupiter). */
+export const prodDeps = (cfg: Config): Deps => ({
+  cfg,
+  phoenix: createGateway(cfg.phoenixApiUrl, cfg.rpcUrl, cfg.traderPdaIndex),
+  rpc: createSolanaRpc(cfg.rpcUrl),
+  getBalances: getTokenBalances,
+  price: jupiterPrice,
+  send: sendRawTx,
+});
+
+const isMain = !process.env.VERCEL && process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").split("/").pop()!);
 if (isMain) {
   loadDotEnv();
   const cfg = loadConfig();
-  const deps: Deps = {
-    cfg,
-    phoenix: createGateway(cfg.phoenixApiUrl, cfg.rpcUrl, cfg.traderPdaIndex),
-    rpc: createSolanaRpc(cfg.rpcUrl),
-    getBalances: getTokenBalances,
-    price: jupiterPrice,
-    send: sendRawTx,
-  };
+  const deps = prodDeps(cfg);
   makeServer(deps).listen(cfg.port, () => {
     console.log(`Weekend Shield on http://localhost:${cfg.port}`);
     if (cfg.publicBaseUrl) {

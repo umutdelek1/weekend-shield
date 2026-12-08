@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Weekend Shield · Live check</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Live check</h1>
+    <p class="sub small">Checks this deployment against Solana mainnet, Phoenix and Jupiter. With a wallet address it also <b>simulates</b> a $1 USDC deposit and a $10 hedge on-chain. Nothing is signed or sent, and no key is ever asked for.</p>
+  </header>
+  <section class="card">
+    <label for="w">Wallet address (optional, public address only)</label>
+    <div class="row"><input id="w" placeholder="Your Solflare address" autocomplete="off" spellcheck="false"><button id="run">Run</button></div>
+    <p id="sum" class="small"></p>
+    <pre id="out" class="small"></pre>
+    <button id="copy" class="secondary" hidden>Copy report</button>
+  </section>
+  <p class="small"><a href="/">← Weekend Shield</a></p>
+</main>
+<script type="module" src="/doctor.js"></script>
+</body>
+</html>
