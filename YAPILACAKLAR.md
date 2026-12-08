@@ -6,7 +6,7 @@ Teknik bağlam ve kurallar: `AGENTS.md`. **T3'e verilecek hazır mesajlar: `T3_G
 
 ---
 
-## 8 Aralık akşam — Claude'un eklediği/düzelttiği (canlıda, 77 test)
+## 8 Aralık akşam — Claude'un eklediği/düzelttiği (canlıda, 78 test)
 - Cüzdan bağlama canlıda bozuktu (publicnode "Request blocked") → düzeltildi, yedek RPC'ye geçiyor.
 - Yeni: cüzdan hafta sonu risk kartı · `/?wallet=ADRES` ile herhangi bir cüzdanı salt okunur inceleme (paylaşılabilir link) · önerilen kaldıraç (tek dokunuş) · "Which xStock gaps the most?" tablosu.
 - NYSE tatil/erken kapanış takvimi (Noel: 24 Ara Perşembe 13:00 ET kapanış, 28 Ara Pazartesi açılış → ~92 saat) · bilanço uyarısı ve hatırlatıcılar takvime uyuyor.

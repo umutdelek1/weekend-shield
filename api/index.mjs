@@ -5802,6 +5802,16 @@ var nextMarketBreak = (now = Date.now()) => {
   const closeAt = usCloseUtc(reopenAt - reopenAt % DAY - 3 * DAY);
   return { closeAt, reopenAt, hours: (reopenAt - closeAt) / HOUR, holidays: [], earlyClose: false, active: now >= closeAt, long: false };
 };
+var lastMarketReopen = (now = Date.now()) => {
+  let last = 0;
+  for (let t = now - 14 * DAY, i = 0; i < 6; i++) {
+    const b = nextMarketBreak(t);
+    if (b.reopenAt > now) break;
+    last = b.reopenAt;
+    t = b.reopenAt + 1;
+  }
+  return last || recentMondayOpens(now, 1)[0];
+};
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -47711,7 +47721,7 @@ var handlers = (d) => {
     ]);
     const held = matchHoldings(balances, d.cfg.xstocks);
     const openedAt = new Map(open2.map((p) => [`${p.marketSymbol}:${p.subaccountIndex ?? -1}`, p.openedAt]));
-    const lastMondayOpen = recentMondayOpens(Date.now(), 1)[0];
+    const lastMondayOpen = lastMarketReopen(Date.now());
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
         const sym = d.cfg.allowedSymbols.find((s2) => p.symbol.toUpperCase().startsWith(s2));
@@ -47933,8 +47943,10 @@ var createRequestHandler = (d, opts = {}) => {
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
             return json2(res, 200, await runDoctor(d.cfg, owner, void 0, { sample: !owner && q("sample") === "1" }));
           }
-          case "GET /api/risk":
+          case "GET /api/risk": {
+            if (!allowDoctor(ip(req))) return json2(res, 429, { error: "Too many requests, wait a minute." });
             return json2(res, 200, await h.risk(q("owner")));
+          }
           case "GET /api/compare":
             return json2(res, 200, await h.compare(), 600);
           case "GET /api/weekend-stats":

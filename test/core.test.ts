@@ -349,3 +349,12 @@ describe("earnings window follows the NYSE calendar", () => {
     expect(hedgeSummary("NVDA", sizeHedge(500, 2, 200, 50), 2, null)).toMatch(/fills only partly: the hedge is then smaller/);
   });
 });
+
+describe("last market reopen", () => {
+  it("is Tuesday's open after MLK Day and Monday's open in a normal week", async () => {
+    const { lastMarketReopen } = await import("../src/core.js");
+    expect(new Date(lastMarketReopen(Date.UTC(2027, 0, 20, 12))).toISOString()).toBe("2027-01-19T14:30:00.000Z");
+    expect(new Date(lastMarketReopen(Date.UTC(2027, 0, 18, 20))).toISOString()).toBe("2027-01-11T14:30:00.000Z"); // MLK Monday: still closed
+    expect(new Date(lastMarketReopen(Date.UTC(2026, 11, 9, 12))).toISOString()).toBe("2026-12-07T14:30:00.000Z");
+  });
+});

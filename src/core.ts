@@ -771,3 +771,15 @@ export const nextMarketBreak = (now = Date.now()): MarketBreak => {
   const closeAt = usCloseUtc(reopenAt - (reopenAt % DAY) - 3 * DAY);
   return { closeAt, reopenAt, hours: (reopenAt - closeAt) / HOUR, holidays: [], earlyClose: false, active: now >= closeAt, long: false };
 };
+
+/** The most recent US reopen after a weekend/holiday break that is <= now (Tuesday after a Monday holiday, …). */
+export const lastMarketReopen = (now = Date.now()): number => {
+  let last = 0;
+  for (let t = now - 14 * DAY, i = 0; i < 6; i++) {
+    const b = nextMarketBreak(t);
+    if (b.reopenAt > now) break;
+    last = b.reopenAt;
+    t = b.reopenAt + 1;
+  }
+  return last || recentMondayOpens(now, 1)[0]!;
+};

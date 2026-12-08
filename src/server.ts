@@ -9,7 +9,7 @@ import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
   assertCoveredByHolding, avgFundingPctPerHour, icsEarningsClose, backtestWeekends, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
-  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd, suggestLeverage, portfolioRisk, nextMarketBreak,
+  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd, suggestLeverage, portfolioRisk, nextMarketBreak, lastMarketReopen,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
 import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx, txStatus } from "./solana.js";
@@ -186,7 +186,8 @@ export const handlers = (d: Deps) => {
     ]);
     const held = matchHoldings(balances, d.cfg.xstocks);
     const openedAt = new Map(open.map((p) => [`${p.marketSymbol}:${(p as { subaccountIndex?: number }).subaccountIndex ?? -1}`, p.openedAt]));
-    const lastMondayOpen = recentMondayOpens(Date.now(), 1)[0]!;
+    // the last reopen after a weekend/holiday break (Tuesday after a Monday holiday)
+    const lastMondayOpen = lastMarketReopen(Date.now());
     const hedges = await Promise.all(
       t.positions.filter((p) => p.baseUnits < 0).map(async (p) => {
         const sym = d.cfg.allowedSymbols.find((s) => p.symbol.toUpperCase().startsWith(s));
@@ -425,7 +426,11 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
             return json(res, 200, await runDoctor(d.cfg, owner, undefined, { sample: !owner && q("sample") === "1" }));
           }
-          case "GET /api/risk": return json(res, 200, await h.risk(q("owner")));
+          case "GET /api/risk": {
+            // heavy (several Phoenix fetches per holding) and not used by the page: same budget as the doctor
+            if (!allowDoctor(ip(req))) return json(res, 429, { error: "Too many requests, wait a minute." });
+            return json(res, 200, await h.risk(q("owner")));
+          }
           case "GET /api/compare": return json(res, 200, await h.compare(), 600);
           case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
           case "GET /api/quote": return json(res, 200, await h.quote(q("symbol"), Number(q("notional")), Number(q("leverage"))), 15);
