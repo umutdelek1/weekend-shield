@@ -73,3 +73,16 @@ button.chip.on { background: var(--accent); color: var(--accent-fg); border-colo
 .bt > b { color: var(--fg); }
 .grid.bt { padding: 0; margin: 10px 0; background: transparent; border: 0; }
 .grid.bt div b { font-size: 1.02rem; }
+.watch { margin-top: 10px; }
+.suggest { margin: 10px 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(245,179,1,.35); background: rgba(245,179,1,.08); font-size: .86rem; }
+.suggest button { margin: 8px 0 0; padding: 10px; }
+.riskcard { border-color: rgba(245,179,1,.35); }
+.riskcard .grid div b { font-size: 1.25rem; }
+.cmpWrap { overflow-x: auto; margin-top: 8px; }
+table.cmp { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .84rem; color: var(--fg); }
+table.cmp th { text-align: right; font-weight: 500; color: var(--muted); font-size: .7rem; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+table.cmp td { text-align: right; padding: 9px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+table.cmp tr.click { cursor: pointer; }
+table.cmp tr.click:hover td, table.cmp tr.click:focus-visible td { background: #0f1116; }
+table.cmp .earn { color: var(--accent); font-size: .7rem; }

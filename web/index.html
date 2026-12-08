@@ -43,10 +43,22 @@
     <div id="preview" class="small">
       <span class="muted">No wallet? Explore with live Phoenix data, or <a id="openSolflare" href="#">open in Solflare</a>:</span>
       <div class="chips"></div>
+      <form id="watchForm" class="row watch" autocomplete="off">
+        <input id="watchAddr" placeholder="…or paste any wallet address to check its weekend risk" spellcheck="false" aria-label="Solana wallet address">
+        <button class="secondary" type="submit">Check</button>
+      </form>
     </div>
   </section>
 
+  <section id="riskSummary"></section>
+
   <section id="holdings"></section>
+
+  <section class="card">
+    <h2>Which xStock gaps the most?</h2>
+    <p class="small muted">Last 8 weekends on Phoenix perps (Fri US close → Mon US open). Tap a row to explore it.</p>
+    <div id="compare" class="small muted">Loading live data…</div>
+  </section>
 
   <section class="card">
     <h2>Your Phoenix account &amp; hedges</h2>

@@ -5689,6 +5689,48 @@ var icsEarningsClose = (symbol3, e4, now = Date.now(), url2 = "") => {
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
+var LEVERAGE_STEPS = [1, 1.5, 2, 2.5, 3];
+var suggestLeverage = (gaps, maxLeverage, maxUsePct = 60) => {
+  const worstUpPct = Math.max(0, ...gaps.map((g) => Math.max(g.gapPct, g.maxUpPct ?? g.gapPct)));
+  const usedAt = (l) => worstUpPct / ((1 / l - ASSUMED_MMR) * 100) * 100;
+  const steps = LEVERAGE_STEPS.filter((l) => l <= maxLeverage);
+  const fit = steps.filter((l) => usedAt(l) <= maxUsePct);
+  const leverage = fit.length ? fit[fit.length - 1] : 1;
+  return { leverage, worstUpPct, cushionUsedPct: usedAt(leverage), weekends: gaps.length, withinLimit: usedAt(leverage) <= maxUsePct, maxUsePct };
+};
+var portfolioRisk = (items, o3) => {
+  const totalUsd = items.reduce((s2, x) => s2 + x.valueUsd, 0);
+  const weeks = /* @__PURE__ */ new Map();
+  const perItem = items.map((x) => {
+    const notional = Math.min(o3.maxNotionalUsd, x.valueUsd * o3.ratio);
+    let worstLossUsd = 0;
+    for (const g of x.gaps) {
+      const day = new Date(g.reopenTime).toISOString().slice(0, 10);
+      const w = weeks.get(day) ?? { reopenTime: g.reopenTime, unhedged: 0, hedged: 0 };
+      const un = x.valueUsd * g.gapPct / 100;
+      w.unhedged += un;
+      w.hedged += un - notional * g.gapPct / 100;
+      weeks.set(day, w);
+      worstLossUsd = Math.min(worstLossUsd, un);
+    }
+    return { symbol: x.symbol, xstock: x.xstock, valueUsd: x.valueUsd, sharePct: totalUsd > 0 ? x.valueUsd / totalUsd * 100 : 0, notionalUsd: notional, worstLossUsd };
+  });
+  const rows = [...weeks.values()].sort((a, b) => b.reopenTime - a.reopenTime);
+  const worstUnhedged = rows.reduce((m, r) => r.unhedged < m.unhedged ? r : m, rows[0] ?? { reopenTime: 0, unhedged: 0, hedged: 0 });
+  const hedgeNotionalUsd = perItem.reduce((s2, x) => s2 + x.notionalUsd, 0);
+  return {
+    totalUsd,
+    weekends: rows.length,
+    worstWeekend: { reopenTime: worstUnhedged.reopenTime, unhedgedUsd: Math.min(0, worstUnhedged.unhedged), hedgedUsd: Math.min(0, worstUnhedged.hedged) },
+    worstHedgedUsd: Math.min(0, ...rows.map((r) => r.hedged)),
+    downWeekends: rows.filter((r) => r.unhedged < 0).length,
+    hedgeNotionalUsd,
+    marginUsd: hedgeNotionalUsd / o3.leverage,
+    ratio: o3.ratio,
+    leverage: o3.leverage,
+    items: perItem.sort((a, b) => a.worstLossUsd - b.worstLossUsd)
+  };
+};
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -47661,14 +47703,14 @@ var handlers = (d) => {
     if (!gap) return { gap: null };
     return { gap, ...replayWeekend(holdingValueUsd, holdingValueUsd * ratio, gap.gapPct) };
   };
-  const statsCache = /* @__PURE__ */ new Map();
+  const statsCache = memo3(10 * 6e4);
   const weekendStats = async (symbol3, weeks) => {
     const sym = symbol3.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
     const n = Math.min(12, Math.max(2, Math.floor(weeks) || 8));
-    const key = `${sym}:${n}`;
-    const hit = statsCache.get(key);
-    if (hit && Date.now() - hit.at < 10 * 6e4) return hit.body;
+    return statsCache(`${sym}:${n}`, () => weekendStatsUncached(sym, n));
+  };
+  const weekendStatsUncached = async (sym, n) => {
     const now = Date.now();
     const from = now - (n * 7 + 4) * 864e5;
     const [bars, rates, m] = await Promise.all([
@@ -47686,11 +47728,52 @@ var handlers = (d) => {
       meanFundingPctPerHour,
       takerFee: m?.takerFee ?? 35e-5,
       // default strategy shown on the card (the page recomputes it live with the sliders)
-      backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour })
+      backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour }),
+      // highest leverage whose liquidation cushion the worst weekend high used at most 60% of
+      suggested: suggestLeverage(gaps, d.cfg.maxLeverage)
     };
-    statsCache.set(key, { at: now, body });
     return body;
   };
+  const risk = async (owner) => {
+    const { holdings: list } = await holdings(owner);
+    const real = list.filter((h) => !h.demo);
+    if (!real.length) return { owner, portfolio: null };
+    const rows = await Promise.all(real.map(async (h) => {
+      const [m, st] = await Promise.all([market(h.phoenix), weekendStats(h.phoenix, 8)]);
+      const price = m.xstockPrice ?? m.markPrice;
+      return { symbol: h.phoenix, xstock: h.xstock, valueUsd: h.amount * price, gaps: st.gaps, suggested: st.suggested.leverage };
+    }));
+    const leverage = Math.min(2, ...rows.map((r) => r.suggested));
+    return { owner, portfolio: portfolioRisk(rows, { ratio: 0.5, leverage, maxNotionalUsd: d.cfg.maxNotionalUsd }) };
+  };
+  const compareCache = memo3(10 * 6e4);
+  const compare = () => compareCache("all", async () => {
+    const syms = d.cfg.xstocks.map((x) => x.phoenix.toUpperCase()).filter((s2, i, a) => allowed(s2) && a.indexOf(s2) === i);
+    const row = async (sym) => {
+      try {
+        const [m, st] = await Promise.all([market(sym), weekendStats(sym, 8)]);
+        const x = xstockFor(sym);
+        return {
+          symbol: sym,
+          xstock: x?.xstock ?? sym,
+          name: x?.name ?? sym,
+          weekends: st.stats?.weekends ?? 0,
+          meanAbsGapPct: st.stats?.meanAbsGapPct ?? null,
+          worstDownPct: st.stats?.worstDownPct ?? null,
+          worstUpPct: st.stats?.worstUpPct ?? null,
+          lastGapPct: m.lastWeekendGap?.gapPct ?? null,
+          fundingPer1k: m.weekendCostPer1kUsd?.expected ?? null,
+          suggestedLeverage: st.suggested.leverage,
+          earnings: m.earnings ? { date: m.earnings.date, soon: m.earnings.soon } : null
+        };
+      } catch (e4) {
+        return { symbol: sym, error: e4.message };
+      }
+    };
+    const rows = [];
+    for (let i = 0; i < syms.length; i += 3) rows.push(...await Promise.all(syms.slice(i, i + 3).map(row)));
+    return { rows, at: Date.now() };
+  });
   const isHedgeRecord = (p) => p.side === "short" && d.cfg.allowedSymbols.some((s2) => p.marketSymbol.toUpperCase().startsWith(s2));
   const receipts = async (owner) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
@@ -47725,7 +47808,7 @@ var handlers = (d) => {
     const s2 = await (d.status ?? txStatus)(d.cfg.rpcUrls, sig);
     return { signature: sig, ...s2, ok: s2.err === null && (s2.confirmation === "confirmed" || s2.confirmation === "finalized") };
   };
-  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, status, weekendStats, receipts, receipt, reminder };
+  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, status, weekendStats, risk, compare, receipts, receipt, reminder };
 };
 var limiter = (perMinute) => {
   const hits = /* @__PURE__ */ new Map();
@@ -47772,6 +47855,10 @@ var createRequestHandler = (d, opts = {}) => {
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
             return json2(res, 200, await runDoctor(d.cfg, owner, void 0, { sample: !owner && q("sample") === "1" }));
           }
+          case "GET /api/risk":
+            return json2(res, 200, await h.risk(q("owner")));
+          case "GET /api/compare":
+            return json2(res, 200, await h.compare(), 600);
           case "GET /api/weekend-stats":
             return json2(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
           case "GET /api/quote":

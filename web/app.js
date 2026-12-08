@@ -76,9 +76,83 @@ $("#connect").onclick = async () => {
     $("#who").textContent = `Connected: ${owner.slice(0, 4)}…${owner.slice(-4)}`;
     $("#connect").textContent = "Refresh";
     $("#preview").hidden = true;
-    await Promise.all([loadHoldings(), loadPositions(), loadReceipts()]);
+    await Promise.all([loadRisk(), loadHoldings(), loadPositions(), loadReceipts()]);
   } catch (e) { log(`Connect failed: ${friendly(e.message)}`); }
 };
+
+const isAddress = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+
+/** Read-only view of any wallet (pasted address or ?wallet= link): risk, holdings, hedges, receipts. Nothing can be signed. */
+async function watch(addr) {
+  addr = String(addr || "").trim();
+  if (!isAddress(addr)) { $("#who").textContent = "That does not look like a Solana wallet address."; return; }
+  wallet = null;
+  owner = addr;
+  document.querySelectorAll("#preview .chip").forEach((c) => c.classList.remove("on"));
+  const link = `${location.origin}/?wallet=${addr}`;
+  try { history.replaceState(null, "", `/?wallet=${addr}`); } catch {}
+  $("#who").innerHTML = `Read-only view of <b>${esc(addr.slice(0, 4))}…${esc(addr.slice(-4))}</b>. To protect it, open this page in that wallet and connect. <a href="#" id="copyWatch">Copy link to this check</a>`;
+  $("#copyWatch").onclick = (ev) => { ev.preventDefault(); navigator.clipboard?.writeText(link).then(() => log("Link copied.")).catch(() => log(link)); };
+  await Promise.all([loadRisk(), loadHoldings(), loadPositions(), loadReceipts()]);
+}
+$("#watchForm").onsubmit = (ev) => { ev.preventDefault(); watch($("#watchAddr").value); };
+
+/** Whole-wallet weekend exposure, from /api/risk (sums every past weekend across holdings). */
+async function loadRisk() {
+  const box = $("#riskSummary");
+  box.innerHTML = `<div class="card muted small">Checking this wallet's weekend exposure…</div>`;
+  try {
+    const { portfolio: p } = await api(`/api/risk?owner=${owner}`);
+    if (!p) { box.innerHTML = ""; return; }
+    const day = p.worstWeekend.reopenTime ? new Date(p.worstWeekend.reopenTime).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    const top = p.items[0];
+    const mine = !!wallet;
+    box.innerHTML = `
+      <div class="card riskcard">
+        <h2>${mine ? "Your" : "This wallet's"} weekend exposure</h2>
+        <div class="grid">
+          <div><span>xStocks held</span><b>${usd(p.totalUsd)}</b></div>
+          <div><span>Worst of the last ${p.weekends} weekends${day ? ` (Mon ${esc(day)})` : ""}</span><b class="${p.worstWeekend.unhedgedUsd < 0 ? "neg" : ""}">${usd(p.worstWeekend.unhedgedUsd)}</b></div>
+          <div><span>Same weekend with ${Math.round(p.ratio * 100)}% protected</span><b>${usd(p.worstWeekend.hedgedUsd)}</b></div>
+          <div><span>Margin to protect it all (${Math.round(p.ratio * 100)}% at ${p.leverage}x)</span><b>${usd(p.marginUsd)}</b> USDC</div>
+        </div>
+        <p class="small muted">Down on ${p.downWeekends} of ${p.weekends} weekends.${top && p.items.length > 1 ? ` Biggest gap risk: <b>${esc(top.xstock)}</b> (${top.sharePct.toFixed(0)}% of the wallet, worst weekend ${usd(top.worstLossUsd)}).` : ""} Phoenix perp prices; ignores funding, fees and basis.${p.items.some((x) => x.notionalUsd < x.valueUsd * p.ratio - 0.01) ? " Hedge size is capped per position." : ""}</p>
+        ${mine ? `<p class="small">Protect each holding below. The suggested leverage is the highest that kept a safe liquidation cushion through every one of those weekends.</p>` : ""}
+      </div>`;
+  } catch (e) { box.innerHTML = `<div class="card muted small">Weekend exposure unavailable: ${esc(e.message)}</div>`; }
+}
+
+/** All supported xStocks side by side (public data, cached at the edge). */
+async function loadCompare() {
+  const box = $("#compare");
+  try {
+    const { rows } = await api("/api/compare");
+    const ok = rows.filter((r) => !r.error).sort((a, b) => (b.meanAbsGapPct ?? 0) - (a.meanAbsGapPct ?? 0));
+    if (!ok.length) { box.textContent = "Comparison unavailable right now."; return; }
+    const earn = (x) => (x == null ? "n/a" : `<span class="${x <= 0 ? "pos" : "neg"}">${x <= 0 ? "+" : "-"}${usd(Math.abs(x)).replace("-", "")}</span>`);
+    box.innerHTML = `<div class="cmpWrap"><table class="cmp">
+      <thead><tr><th>xStock</th><th>Avg move</th><th>Worst drop</th><th>Worst jump</th><th>Short funding<br>per $1k/wknd</th><th>Suggested</th></tr></thead>
+      <tbody>${ok.map((r) => `<tr class="click" tabindex="0" data-sym="${esc(r.symbol)}">
+        <td><b>${esc(r.xstock)}</b>${r.earnings?.soon ? ` <span class="earn">earnings ${esc(r.earnings.date)}</span>` : ""}</td>
+        <td>${r.meanAbsGapPct == null ? "n/a" : `${r.meanAbsGapPct.toFixed(1)}%`}</td>
+        <td class="neg">${pct(r.worstDownPct, 1)}</td>
+        <td class="pos">${pct(r.worstUpPct, 1)}</td>
+        <td>${earn(r.fundingPer1k)}</td>
+        <td>${r.suggestedLeverage}x</td></tr>`).join("")}</tbody></table></div>
+      <p class="small muted">Funding: + means a short earned it (last 30 days; can change). Suggested = highest leverage whose liquidation cushion the worst weekend high used at most 60% of.</p>`;
+    box.querySelectorAll("tr.click").forEach((tr) => {
+      const go = () => {
+        const sym = tr.dataset.sym;
+        if (!owner) { preview(sym); $("#holdings").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+        const card = [...document.querySelectorAll("#holdings .card")].find((c) => c.dataset.sym === sym);
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        else log(`This wallet holds no ${sym} xStock. Weekend Shield only protects stock you own.`);
+      };
+      tr.onclick = go;
+      tr.onkeydown = (ev) => { if (ev.key === "Enter") go(); };
+    });
+  } catch (e) { box.textContent = `Comparison unavailable: ${e.message}`; }
+}
 
 async function loadHoldings() {
   const { holdings } = await api(`/api/holdings?owner=${owner}`);
@@ -87,6 +161,7 @@ async function loadHoldings() {
   for (const h of holdings) {
     const el = document.createElement("div");
     el.className = "card";
+    el.dataset.sym = h.phoenix;
     el.innerHTML = `<h2>${esc(h.xstock)} ${h.demo ? '<span class="tag">DEMO</span>' : ""}</h2><p class="muted small">Loading ${esc(h.phoenix)} perp data…</p>`;
     box.appendChild(el);
     renderHolding(el, h).catch((e) => { el.querySelector("p").textContent = `Market data unavailable: ${e.message}`; });
@@ -113,14 +188,16 @@ async function renderHolding(el, h) {
     </div>
     ${earningsLine(m.earnings, h.phoenix)}
     <div class="stats small muted">Loading the last 8 weekends…</div>
+    <div class="suggest" hidden></div>
     <div class="bt small"></div>
     <label>Hedge ratio: <b class="ratioV">50%</b></label>
     <input type="range" class="ratio" min="25" max="100" step="5" value="50" aria-label="Hedge ratio, percent of the position">
     <label>Leverage: <b class="levV">2x</b></label>
     <input type="range" class="lev" min="1" max="${m.caps.maxLeverage}" step="0.5" value="2" aria-label="Leverage">
     <p class="small muted sizeTxt"></p>
-    ${h.demoUsd ? '<button class="secondary quoteBtn">Show what the hedge would look like</button><div class="summary quote" hidden></div>' : ""}
-    ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>' : '<button class="preview">Reduce weekend risk</button>'}
+    ${h.demoUsd || (!wallet && !h.demo) ? '<button class="secondary quoteBtn">Show what the hedge would look like</button><div class="summary quote" hidden></div>' : ""}
+    ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>'
+      : wallet ? '<button class="preview">Reduce weekend risk</button>' : '<p class="small muted">Read-only view: open this page in this wallet (Solflare) and connect to protect it.</p>'}
     <div class="fund" hidden></div>
     <div class="confirm" hidden>
       <div class="summary"></div>
@@ -161,8 +238,19 @@ async function renderHolding(el, h) {
       <div><span>Trading fees</span><b>${usd(bt.totals.fees)}</b></div></div>
       <span class="small muted">8-weekend total: ${usd(bt.totals.unhedged)} unhedged vs ${usd(bt.totals.hedged)} hedged${bt.liquidations ? ` · <b class="neg">${bt.liquidations} liquidation${bt.liquidations > 1 ? "s" : ""}</b> at this leverage` : ""}. A hedge also gives up gains in up weeks. Phoenix prices; ignores basis.</span>`;
   };
-  api(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
-  ratio.oninput = lev.oninput = () => { upd(); drawStats(); }; upd();
+  const drawSuggest = () => {
+    const s = stats?.suggested;
+    const box = el.querySelector(".suggest");
+    if (!s || !s.weekends) { box.hidden = true; return; }
+    const on = Number(lev.value) === s.leverage;
+    box.hidden = false;
+    box.innerHTML = `⚡ <b>Suggested: ${s.leverage}x</b>. The biggest rise against the short in the last ${s.weekends} weekends (${pct(s.worstUpPct, 1)} at its weekend high) would have used ${s.cushionUsedPct.toFixed(0)}% of its liquidation cushion${s.withinLimit ? "" : " (history was rough: keep the size small)"}. Lower leverage = more margin locked, more cushion.
+      ${on ? "" : `<button class="secondary useSuggest">Use ${s.leverage}x</button>`}`;
+    const b = box.querySelector(".useSuggest");
+    if (b) b.onclick = () => { lev.value = String(s.leverage); lev.dispatchEvent(new Event("input")); };
+  };
+  api(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); drawSuggest(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
+  ratio.oninput = lev.oninput = () => { upd(); drawStats(); drawSuggest(); }; upd();
   const ep = el.querySelector(".earnPreset");
   if (ep) ep.onclick = () => {
     ratio.value = "100"; lev.value = "2"; ratio.dispatchEvent(new Event("input"));
@@ -256,6 +344,7 @@ async function loadPositions() {
       ? `<div class="card warnbox small"><b>US markets are open.</b> The weekend gap your hedge was protecting against has passed. Close them unless you want to keep protection (funding keeps running).</div>`
       : "";
     box.innerHTML = acct + nudge + (cards || `<p>No open hedges.</p>`);
+    if (!wallet) box.querySelectorAll(".row, button.close").forEach((n) => n.remove()); // read-only view: nothing to sign
     const amt = () => Number(box.querySelector(".amt")?.value || 0);
     const move = (direction) => async () => {
       try {
@@ -386,8 +475,14 @@ document.querySelectorAll("#preview .chip").forEach((c) => (c.onclick = () => pr
   const here = encodeURIComponent(location.origin);
   $("#openSolflare").href = `https://solflare.com/ul/v1/browse/${here}?ref=${here}`;
 }
-// Desktop / no injected wallet (e.g. a judge opening the link): show the preview right away.
-if (!pickProvider()) preview("NVDA");
+// ?wallet=ADDRESS: shareable read-only risk check. Otherwise, desktop / no injected wallet (e.g. a judge
+// opening the link): show the preview right away.
+{
+  const w = new URLSearchParams(location.search).get("wallet");
+  if (w) { $("#watchAddr").value = w; watch(w); }
+  else if (!pickProvider()) preview("NVDA");
+}
+loadCompare();
 
 api("/api/config").then((c) => (cfg = c)).catch(() => {});
 

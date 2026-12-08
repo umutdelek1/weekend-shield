@@ -630,3 +630,61 @@ export const icsEarningsClose = (symbol: string, e: EarningsDate, now = Date.now
   ];
   return { ics: lines.join("\r\n") + "\r\n", at };
 };
+
+// ---------------------------------------------------------------- suggestion & portfolio
+
+/** Leverage steps the page's slider offers. */
+export const LEVERAGE_STEPS = [1, 1.5, 2, 2.5, 3];
+
+/**
+ * Suggested leverage: the highest step (≤ maxLeverage) whose liquidation cushion the worst weekend high of the
+ * history used at most `maxUsePct` of. Higher leverage locks less margin but leaves a smaller cushion. Falls back to 1x.
+ */
+export const suggestLeverage = (gaps: Pick<WeekendGap, "gapPct" | "maxUpPct">[], maxLeverage: number, maxUsePct = 60) => {
+  const worstUpPct = Math.max(0, ...gaps.map((g) => Math.max(g.gapPct, g.maxUpPct ?? g.gapPct)));
+  const usedAt = (l: number) => (worstUpPct / ((1 / l - ASSUMED_MMR) * 100)) * 100;
+  const steps = LEVERAGE_STEPS.filter((l) => l <= maxLeverage);
+  const fit = steps.filter((l) => usedAt(l) <= maxUsePct);
+  const leverage = fit.length ? fit[fit.length - 1]! : 1;
+  return { leverage, worstUpPct, cushionUsedPct: usedAt(leverage), weekends: gaps.length, withinLimit: usedAt(leverage) <= maxUsePct, maxUsePct };
+};
+
+export interface PortfolioItem { symbol: string; xstock: string; valueUsd: number; gaps: Pick<WeekendGap, "reopenTime" | "gapPct">[] }
+
+/**
+ * Whole-wallet weekend risk: each past weekend's P&L summed across holdings (aligned by the reopen date), unhedged
+ * vs. hedging every holding at `ratio`. Ignores basis, funding and fees; the per-card backtest covers those.
+ */
+export const portfolioRisk = (items: PortfolioItem[], o: { ratio: number; leverage: number; maxNotionalUsd: number }) => {
+  const totalUsd = items.reduce((s, x) => s + x.valueUsd, 0);
+  const weeks = new Map<string, { reopenTime: number; unhedged: number; hedged: number }>();
+  const perItem = items.map((x) => {
+    const notional = Math.min(o.maxNotionalUsd, x.valueUsd * o.ratio);
+    let worstLossUsd = 0;
+    for (const g of x.gaps) {
+      const day = new Date(g.reopenTime).toISOString().slice(0, 10);
+      const w = weeks.get(day) ?? { reopenTime: g.reopenTime, unhedged: 0, hedged: 0 };
+      const un = (x.valueUsd * g.gapPct) / 100;
+      w.unhedged += un;
+      w.hedged += un - (notional * g.gapPct) / 100;
+      weeks.set(day, w);
+      worstLossUsd = Math.min(worstLossUsd, un);
+    }
+    return { symbol: x.symbol, xstock: x.xstock, valueUsd: x.valueUsd, sharePct: totalUsd > 0 ? (x.valueUsd / totalUsd) * 100 : 0, notionalUsd: notional, worstLossUsd };
+  });
+  const rows = [...weeks.values()].sort((a, b) => b.reopenTime - a.reopenTime);
+  const worstUnhedged = rows.reduce((m, r) => (r.unhedged < m.unhedged ? r : m), rows[0] ?? { reopenTime: 0, unhedged: 0, hedged: 0 });
+  const hedgeNotionalUsd = perItem.reduce((s, x) => s + x.notionalUsd, 0);
+  return {
+    totalUsd,
+    weekends: rows.length,
+    worstWeekend: { reopenTime: worstUnhedged.reopenTime, unhedgedUsd: Math.min(0, worstUnhedged.unhedged), hedgedUsd: Math.min(0, worstUnhedged.hedged) },
+    worstHedgedUsd: Math.min(0, ...rows.map((r) => r.hedged)),
+    downWeekends: rows.filter((r) => r.unhedged < 0).length,
+    hedgeNotionalUsd,
+    marginUsd: hedgeNotionalUsd / o.leverage,
+    ratio: o.ratio,
+    leverage: o.leverage,
+    items: perItem.sort((a, b) => a.worstLossUsd - b.worstLossUsd),
+  };
+};

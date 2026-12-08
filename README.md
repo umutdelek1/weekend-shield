@@ -37,6 +37,10 @@ UI rendered with **sample data** (live data needs a mainnet run, see `npm run do
 9. **Earnings**: the next report date and timing (before open / after close) from Phoenix market metadata, a warning banner in the final week, and a "remind me before earnings" calendar event set one hour before the last US close ahead of the gap.
 10. **Monday reminder**: after a hedge is sent (and on every open hedge) a one-tap `.ics` calendar event for Monday US open + 15 min: "close your hedge?". Works on iOS/Android calendars, no account, no bot.
 11. **Protection receipts**: every closed hedge gets a shareable page (`/receipt.html?owner=&id=`) built only from Phoenix's public position history — entry/exit, realized P&L, funding, fees, net, weekends covered, and an estimate of what the same-size shares did, i.e. "shares + hedge together". Nothing is stored by Weekend Shield; anyone can verify it.
+12. **Wallet weekend exposure**: one card on top sums every past weekend across all your xStocks (aligned by the reopen date): total value, the worst of the last 8 weekends in dollars, the same weekend with 50 % protected, and the USDC margin needed to protect it all.
+13. **Suggested leverage**: per holding, the highest leverage whose liquidation cushion the worst weekend high of the last 8 weekends used at most 60 % of. One tap applies it.
+14. **Check any wallet** (read-only): paste an address or share `/?wallet=<address>` to see that wallet's weekend exposure without connecting. Nothing can be signed in this view.
+15. **Which xStock gaps the most?**: all supported xStocks side by side (average and worst weekend moves, short funding per $1k per weekend, suggested leverage).
 
 ## On-chain vs off-chain
 | On-chain (always signed by the user's wallet) | Off-chain (read-only) |
@@ -51,7 +55,7 @@ The server holds **no keys**, never signs, and only builds unsigned transactions
 - Partial protection only: perp vs xStock basis, funding, fill slippage, and the perp can be liquidated in a very large up-move (you keep the xStock gain, but lose that margin).
 - Requires a Phoenix trader account (created once at phoenix.trade) and USDC in the wallet or in Phoenix.
 - Phoenix must list the equity perp. xStock mints in `config/xstocks.json` were checked against Solflare's verified token pages. With no matching holding, a read-only `DEMO` card is shown; hedging is disabled for it.
-- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (57 tests). **`/doctor.html` (or `npm run doctor -- <wallet>`) checks every external assumption against mainnet** (symbols, status strings, funding units/interval/sign, candle units, trader snapshot, position history) and **simulates the hedge, the close and a USDC deposit on-chain without signing or sending anything**. On Dec 8 it reported 0 failures; hedge and close "would succeed" with real Phoenix accounts.
+- SDK calls are typechecked against `@ellipsis-labs/rise@0.13.0` and unit-tested with mocks (67 tests). **`/doctor.html` (or `npm run doctor -- <wallet>`) checks every external assumption against mainnet** (symbols, status strings, funding units/interval/sign, candle units, trader snapshot, position history) and **simulates the hedge, the close and a USDC deposit on-chain without signing or sending anything**. On Dec 8 it reported 0 failures; hedge and close "would succeed" with real Phoenix accounts.
 - Availability follows the terms of Phoenix Perpetuals and xStocks; the page asks the user to confirm eligibility. Not investment advice.
 
 Built during Dec 1–8 2026 for the Solana Foundation "Perps and Prediction Markets" hackathon. The public repo was created on Dec 8, so its commit history starts that day.
@@ -75,6 +79,8 @@ npm run build:vercel       # rebuild the Vercel function bundle (api/index.mjs) 
 - `GET /api/weekend-stats?symbol=&weeks=8` → `{gaps[], stats}` (1h candles fetched in 1000-bar chunks, cached 10 min)
 - `GET /api/receipts?owner=` · `GET /api/receipt?owner=&id=` → receipts from `GET /v1/users/{user}/positions` (shorts on allow-listed markets only)
 - `GET /api/reminder.ics?symbol=` → calendar file
+- `GET /api/risk?owner=` → whole-wallet weekend exposure (`core.portfolioRisk`), read-only, any address
+- `GET /api/compare` → every supported xStock side by side with a suggested leverage (`core.suggestLeverage`), edge-cached 10 min
 - `POST /api/build-hedge {owner, symbol, notionalUsd, leverage}` → `{tx (base64 unsigned v0), summary, sizing, fundingCost}`
 - `POST /api/build-unwind {owner, symbol}` → `{tx, summary}`
 - `POST /api/build-collateral {owner, direction: "deposit"|"withdraw", usd}` → `{tx, summary}` (Rise `ixs.buildDepositIxs` / `buildWithdrawIxs`)

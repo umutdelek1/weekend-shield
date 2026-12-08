@@ -9,7 +9,7 @@ import { address } from "@solana/kit";
 import { loadConfig, loadDotEnv, ROOT, type Config } from "./config.js";
 import {
   assertCoveredByHolding, avgFundingPctPerHour, icsEarningsClose, backtestWeekends, demoHolding, recentMondayOpens, earningsInfo, icsEarnings, depositForHedge, validateCollateralMove, walletUsdc, gapStats, icsReminder, toReceipt, weekendGaps, fundingCostRange, fundingIntervalHours, fundingStats, hedgeSummary, isPubkey, lastWeekendGap, matchHoldings,
-  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd,
+  replayWeekend, sizeHedge, validateHedge, ValidationError, fmtUsd, suggestLeverage, portfolioRisk,
 } from "./core.js";
 import { createGateway, type PhoenixGateway } from "./phoenix.js";
 import { blockhashRpc, getTokenBalances, jupiterPrice, sendRawTx, txStatus } from "./solana.js";
@@ -256,14 +256,14 @@ export const handlers = (d: Deps) => {
   };
 
   // Last N weekends: how big the gaps were and whether a 1x/2x/3x short would have survived them.
-  const statsCache = new Map<string, { at: number; body: unknown }>();
+  const statsCache = memo<Awaited<ReturnType<typeof weekendStatsUncached>>>(10 * 60_000);
   const weekendStats = async (symbol: string, weeks: number) => {
     const sym = symbol.toUpperCase();
     if (!allowed(sym)) throw new ValidationError(`symbol ${sym} is not allow-listed`);
     const n = Math.min(12, Math.max(2, Math.floor(weeks) || 8));
-    const key = `${sym}:${n}`;
-    const hit = statsCache.get(key);
-    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.body;
+    return statsCache(`${sym}:${n}`, () => weekendStatsUncached(sym, n));
+  };
+  const weekendStatsUncached = async (sym: string, n: number) => {
     const now = Date.now();
     const from = now - (n * 7 + 4) * 86_400_000;
     const [bars, rates, m] = await Promise.all([
@@ -279,10 +279,53 @@ export const handlers = (d: Deps) => {
       meanFundingPctPerHour, takerFee: m?.takerFee ?? 0.00035,
       // default strategy shown on the card (the page recomputes it live with the sliders)
       backtest: backtestWeekends(gaps, { ratio: 0.5, leverage: 2, takerFee: m?.takerFee, fallbackFundingPctPerHour: meanFundingPctPerHour }),
+      // highest leverage whose liquidation cushion the worst weekend high used at most 60% of
+      suggested: suggestLeverage(gaps, d.cfg.maxLeverage),
     };
-    statsCache.set(key, { at: now, body });
     return body;
   };
+
+  // Whole-wallet weekend risk (read-only, works for any address): value, worst past weekend, margin to protect it all.
+  const risk = async (owner: string) => {
+    const { holdings: list } = await holdings(owner);
+    const real = list.filter((h) => !h.demo);
+    if (!real.length) return { owner, portfolio: null };
+    const rows = await Promise.all(real.map(async (h) => {
+      const [m, st] = await Promise.all([market(h.phoenix), weekendStats(h.phoenix, 8)]);
+      const price = m.xstockPrice ?? m.markPrice;
+      return { symbol: h.phoenix, xstock: h.xstock, valueUsd: h.amount * price, gaps: st.gaps, suggested: st.suggested.leverage };
+    }));
+    // one leverage for the whole wallet: the most conservative per-holding suggestion
+    const leverage = Math.min(2, ...rows.map((r) => r.suggested));
+    return { owner, portfolio: portfolioRisk(rows, { ratio: 0.5, leverage, maxNotionalUsd: d.cfg.maxNotionalUsd }) };
+  };
+
+  // Every supported xStock side by side: weekend gap size, funding for a short, suggested leverage. Public data.
+  const compareCache = memo<unknown>(10 * 60_000);
+  const compare = () => compareCache("all", async () => {
+    const syms = d.cfg.xstocks.map((x) => x.phoenix.toUpperCase()).filter((s, i, a) => allowed(s) && a.indexOf(s) === i);
+    const row = async (sym: string) => {
+      try {
+        const [m, st] = await Promise.all([market(sym), weekendStats(sym, 8)]);
+        const x = xstockFor(sym);
+        return {
+          symbol: sym, xstock: x?.xstock ?? sym, name: x?.name ?? sym,
+          weekends: st.stats?.weekends ?? 0, meanAbsGapPct: st.stats?.meanAbsGapPct ?? null,
+          worstDownPct: st.stats?.worstDownPct ?? null, worstUpPct: st.stats?.worstUpPct ?? null,
+          lastGapPct: m.lastWeekendGap?.gapPct ?? null,
+          fundingPer1k: m.weekendCostPer1kUsd?.expected ?? null,
+          suggestedLeverage: st.suggested.leverage,
+          earnings: m.earnings ? { date: m.earnings.date, soon: m.earnings.soon } : null,
+        };
+      } catch (e) {
+        return { symbol: sym, error: (e as Error).message };
+      }
+    };
+    // three symbols at a time: fast on a cold cache, still gentle on the Phoenix API rate limit
+    const rows: Awaited<ReturnType<typeof row>>[] = [];
+    for (let i = 0; i < syms.length; i += 3) rows.push(...(await Promise.all(syms.slice(i, i + 3).map(row))));
+    return { rows, at: Date.now() };
+  });
 
   const isHedgeRecord = (p: { marketSymbol: string; side: string }) =>
     p.side === "short" && d.cfg.allowedSymbols.some((s) => p.marketSymbol.toUpperCase().startsWith(s));
@@ -327,7 +370,7 @@ export const handlers = (d: Deps) => {
     return { signature: sig, ...s, ok: s.err === null && (s.confirmation === "confirmed" || s.confirmation === "finalized") };
   };
 
-  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send, status, weekendStats, receipts, receipt, reminder };
+  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send, status, weekendStats, risk, compare, receipts, receipt, reminder };
 };
 
 /** Tiny per-IP limiter for transaction-building routes (no keys at risk, but keeps RPC/API quotas sane). */
@@ -375,6 +418,8 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
             if (owner && !isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
             return json(res, 200, await runDoctor(d.cfg, owner, undefined, { sample: !owner && q("sample") === "1" }));
           }
+          case "GET /api/risk": return json(res, 200, await h.risk(q("owner")));
+          case "GET /api/compare": return json(res, 200, await h.compare(), 600);
           case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
           case "GET /api/quote": return json(res, 200, await h.quote(q("symbol"), Number(q("notional")), Number(q("leverage"))), 15);
           case "GET /api/status": return json(res, 200, await h.status(q("sig")));

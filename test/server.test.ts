@@ -181,3 +181,26 @@ describe("weekend-passed flag on open hedges", () => {
     expect((await handlers(d).positions(OWNER)).hedges[0]!.weekendPassed).toBe(false);
   });
 });
+
+describe("wallet risk and xStock comparison", () => {
+  it("risk values real holdings and suggests protecting them; read-only for any address", async () => {
+    const r = await handlers(mkDeps(1000, 5)).risk(OWNER);
+    expect(r.portfolio!.totalUsd).toBe(1000);
+    expect(r.portfolio!.items[0]!.symbol).toBe("NVDA");
+    expect(r.portfolio!.hedgeNotionalUsd).toBe(500);
+    expect(r.portfolio!.leverage).toBeLessThanOrEqual(2);
+  });
+  it("risk ignores the DEMO card (no holdings -> no portfolio)", async () => {
+    expect((await handlers(mkDeps(1000, 0)).risk(OWNER)).portfolio).toBeNull();
+    await expect(handlers(mkDeps()).risk("nope")).rejects.toThrow(/Solana address/);
+  });
+  it("compare lists every configured xStock with a suggested leverage", async () => {
+    const c = (await handlers(mkDeps()).compare()) as { rows: { symbol: string; suggestedLeverage: number }[] };
+    expect(c.rows.map((r) => r.symbol)).toEqual(["NVDA"]);
+    expect(c.rows[0]!.suggestedLeverage).toBe(3);
+  });
+  it("weekend-stats includes the suggested leverage", async () => {
+    const s = await handlers(mkDeps()).weekendStats("NVDA", 8);
+    expect(s.suggested).toMatchObject({ leverage: 3, weekends: 0 });
+  });
+});
