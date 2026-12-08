@@ -2,8 +2,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import textwrap, sys
 W,H=1920,1080
 BG=(226,220,207); ACC=(154,106,28); FG=(31,38,51); MUT=(84,89,99); BODY=(60,64,72)
-F=lambda sz,b=False: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf" if b else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",sz)
-FK=lambda sz: ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",sz)
+F=lambda sz,b=False: ImageFont.truetype("/tmp/fonts/fr600.ttf" if b else "/tmp/fonts/p400.ttf",sz)
+FK=lambda sz: ImageFont.truetype("/tmp/fonts/p600.ttf",sz)
 FOOT="Live Phoenix data captured Dec 8 2026 (UTC)  ·  weekender-sol.vercel.app"
 
 def wrap(d, text, font, width):

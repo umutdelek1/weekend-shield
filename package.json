@@ -1,5 +1,5 @@
 {
-  "name": "weekend-shield",
+  "name": "weekender",
   "version": "0.1.0",
   "description": "Weekend and earnings gap protection for Solana tokenized-stock (xStocks) holders, via user-signed Phoenix Perpetuals shorts, inside Solflare",
   "scripts": {

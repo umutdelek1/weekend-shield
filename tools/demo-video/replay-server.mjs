@@ -1,4 +1,4 @@
-// Serves the real web/ UI with API responses captured live from weekend-shield.vercel.app (Dec 8 2026 13:56 UTC).
+// Serves the real web/ UI with API responses captured live from the live app (Dec 8 2026 13:56 UTC).
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { join, extname, normalize } from "node:path";
