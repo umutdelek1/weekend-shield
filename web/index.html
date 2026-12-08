@@ -15,17 +15,25 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1>Weekend Shield</h1>
-    <p class="sub">Partial protection for your tokenized stocks (xStocks) against weekend and earnings gaps, using a small short on Phoenix Perpetuals. You sign everything.</p>
+  <header class="brand">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 54 12 51 40 32 60 13 40 10 12Z" fill="#f5b301"/><path d="M32 12 47 18 45 38 32 52 19 38 17 18Z" fill="#0b0c10"/><rect x="22" y="30" width="6" height="12" rx="1" fill="#ef4444"/><rect x="30" y="24" width="6" height="8" rx="1" fill="#22c55e"/><rect x="38" y="30" width="6" height="8" rx="1" fill="#ef4444"/></svg>
+    <span class="name">Weekend Shield</span><span class="chain">on Solana</span>
   </header>
 
-  <section class="card small"><strong id="clock"></strong></section>
+  <section class="hero">
+    <h1>Your stocks trade 24/7.<br><span class="hl">The market doesn't.</span></h1>
+    <p class="sub">xStocks keep trading all weekend, but the real price moves in one jump when US markets reopen. Weekend Shield hedges that gap with a small short on Phoenix Perpetuals, signed in your wallet.</p>
+    <div id="heroGaps" class="heroGaps" aria-label="Last weekend's gaps"></div>
+    <p class="clock"><span class="dot"></span><span id="clock"></span></p>
+  </section>
 
-  <section class="card warnbox small">
-    <strong>Read first.</strong> Not available where Phoenix Perpetuals or xStocks are restricted (see their terms). Not investment advice.
-    Protection is partial: the perp and the xStock can diverge (basis), funding can cost you, and fast moves can fill at worse prices or liquidate the short.
-    Hedge margin is USDC in your Phoenix account; you can move it from your wallet here.
+  <section class="card risk small">
+    <details>
+      <summary><strong>Partial protection, not investment advice.</strong> Tap to read the risks.</summary>
+      <p>Not available where Phoenix Perpetuals or xStocks are restricted (see their terms).
+      The perp and the xStock can diverge (basis), funding can cost you, and fast moves can fill at worse prices or liquidate the short.
+      Hedge margin is USDC in your Phoenix account; you can move it from your wallet here.</p>
+    </details>
     <label class="attest"><input type="checkbox" id="attest"> I am allowed to use Phoenix and xStocks where I live, and I understand the risks.</label>
   </section>
 
@@ -33,7 +41,7 @@
     <button id="connect">Connect wallet</button>
     <p id="who" class="muted small"></p>
     <div id="preview" class="small">
-      <span class="muted">No wallet? Preview with live Phoenix data, or <a id="openSolflare" href="#">open in Solflare</a>:</span>
+      <span class="muted">No wallet? Explore with live Phoenix data, or <a id="openSolflare" href="#">open in Solflare</a>:</span>
       <div class="chips"></div>
     </div>
   </section>

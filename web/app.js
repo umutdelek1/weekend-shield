@@ -155,8 +155,8 @@ async function renderHolding(el, h) {
       At <b>${L}x</b> the short is liquidated by a ~${liqPct.toFixed(0)}% rise: that happened on <b class="${hit ? "neg" : "pos"}">${hit} of ${s.weekends}</b> weekends; the closest call used ${worstUse.toFixed(0)}% of that cushion.`;
     const bt = backtest(stats, Number(ratio.value) / 100, L);
     btBox.innerHTML = `<b>If you had hedged every weekend</b> (${ratio.value}% at ${L}x, per $1,000 held)
-      <div class="grid bt"><div><span>Worst weekend</span><b class="neg">${usd(bt.worst.unhedged)}</b> → <b class="${bt.worst.hedged < bt.worst.unhedged ? "neg" : "pos"}">${usd(bt.worst.hedged)}</b></div>
-      <div><span>Weekend swings</span><b>${bt.swingCutPct >= 0 ? "−" : "+"}${Math.abs(bt.swingCutPct).toFixed(0)}%</b> smaller</div>
+      <div class="grid bt"><div><span>Worst weekend</span><b class="neg">${usd(bt.worst.unhedged)}</b> → <b>${usd(bt.worst.hedged)}</b></div>
+      <div><span>Weekend swings</span><b>${Math.abs(bt.swingCutPct).toFixed(0)}% ${bt.swingCutPct >= 0 ? "smaller" : "larger"}</b></div>
       <div><span>Funding the hedge earned</span><b class="${bt.totals.funding >= 0 ? "pos" : "neg"}">${usd(bt.totals.funding)}</b></div>
       <div><span>Trading fees</span><b>${usd(bt.totals.fees)}</b></div></div>
       <span class="small muted">8-weekend total: ${usd(bt.totals.unhedged)} unhedged vs ${usd(bt.totals.hedged)} hedged${bt.liquidations ? ` · <b class="neg">${bt.liquidations} liquidation${bt.liquidations > 1 ? "s" : ""}</b> at this leverage` : ""}. A hedge also gives up gains in up weeks. Phoenix prices; ignores basis.</span>`;
@@ -325,12 +325,14 @@ function gapBars(gaps) {
   if (!gaps.length) return "";
   const g = [...gaps].reverse();
   const max = Math.max(1, ...g.map((x) => Math.abs(x.gapPct)));
-  const w = 22, H = 44, mid = H / 2;
+  const w = 30, H = 84, mid = H / 2;
   const bars = g.map((x, i) => {
-    const h = Math.max(1, Math.abs(x.gapPct) / max * (mid - 2));
+    const h = Math.max(1, Math.abs(x.gapPct) / max * (mid - 12));
     const y = x.gapPct >= 0 ? mid - h : mid;
     const d = new Date(x.reopenTime).toISOString().slice(5, 10);
-    return `<rect x="${i * w + 3}" y="${y}" width="${w - 6}" height="${h}" rx="2" class="${x.gapPct >= 0 ? "barUp" : "barDown"}"><title>${d}: ${pct(x.gapPct)}</title></rect>`;
+    const big = Math.abs(x.gapPct) >= max * 0.6;
+    const label = big ? `<text x="${i * w + w / 2}" y="${x.gapPct >= 0 ? y - 3 : y + h + 9}" class="glabel">${x.gapPct >= 0 ? "+" : ""}${x.gapPct.toFixed(1)}%</text>` : "";
+    return `<rect x="${i * w + 4}" y="${y}" width="${w - 8}" height="${h}" rx="3" class="${x.gapPct >= 0 ? "barUp" : "barDown"}"><title>${d}: ${pct(x.gapPct)}</title></rect>${label}`;
   }).join("");
   return `<svg class="gaps" viewBox="0 0 ${g.length * w} ${H}" role="img" aria-label="Weekend gaps"><line x1="0" x2="${g.length * w}" y1="${mid}" y2="${mid}" class="axis"/>${bars}</svg>`;
 }
@@ -412,3 +414,13 @@ function weekendClock() {
     : `US markets close for the weekend in ${fmt(fri - now)}. Protect before then; unwind after Monday's open.`;
 }
 weekendClock(); setInterval(weekendClock, 60_000);
+
+// Hero: last weekend's real gaps (cached public market data).
+(async () => {
+  const box = $("#heroGaps");
+  const rows = await Promise.all(["TSLA", "NVDA", "SPY"].map((s) => api(`/api/market?symbol=${s}`).then((m) => ({ s, g: m.lastWeekendGap?.gapPct })).catch(() => null)));
+  const ok = rows.filter((r) => r && Number.isFinite(r.g));
+  if (!ok.length) return;
+  box.innerHTML = `<span class="hgLabel">Last weekend, Fri close → Mon open (Phoenix perps)</span>` +
+    ok.map((r) => `<span class="hg ${r.g < 0 ? "down" : "up"}"><b>${r.s}</b> ${r.g >= 0 ? "+" : ""}${r.g.toFixed(1)}%</span>`).join("");
+})();
