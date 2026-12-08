@@ -167,6 +167,16 @@ export const handlers = (d: Deps) => {
     return { tx: built.tx, txBytes: built.size, sizing, fundingCost: fr, depositUsd: deposit, summary };
   };
 
+  /** Wallet-free quote: the same sizing + summary as build-hedge, without a transaction (preview mode). */
+  const quote = async (symbol: string, notionalUsd: number, leverage: number) => {
+    const h = validateHedge({ owner: "11111111111111111111111111111111", symbol, notionalUsd, leverage }, d.cfg);
+    const m = await d.phoenix.getMarket(h.symbol);
+    const sizing = sizeHedge(h.notionalUsd, h.leverage, m.markPrice, d.cfg.slippageBps);
+    const rates = await d.phoenix.getFundingRates(h.symbol, 30).catch(() => []);
+    const fr = rates.length ? fundingCostRange(h.notionalUsd, fundingStats(rates), undefined, fundingIntervalHours(rates)) : null;
+    return { sizing, fundingCost: fr, summary: hedgeSummary(m.symbol, sizing, h.leverage, fr) };
+  };
+
   const positions = async (owner: string) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
     const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
@@ -296,7 +306,7 @@ export const handlers = (d: Deps) => {
     return { signature: sig, ...s, ok: s.err === null && (s.confirmation === "confirmed" || s.confirmation === "finalized") };
   };
 
-  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send, status, weekendStats, receipts, receipt, reminder };
+  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send, status, weekendStats, receipts, receipt, reminder };
 };
 
 /** Tiny per-IP limiter for transaction-building routes (no keys at risk, but keeps RPC/API quotas sane). */
@@ -345,6 +355,7 @@ export const createRequestHandler = (d: Deps, opts: { serveStatic?: boolean } = 
             return json(res, 200, await runDoctor(d.cfg, owner, undefined, { sample: !owner && q("sample") === "1" }));
           }
           case "GET /api/weekend-stats": return json(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
+          case "GET /api/quote": return json(res, 200, await h.quote(q("symbol"), Number(q("notional")), Number(q("leverage"))), 15);
           case "GET /api/status": return json(res, 200, await h.status(q("sig")));
           case "GET /api/receipts": return json(res, 200, await h.receipts(q("owner")));
           case "GET /api/receipt": return json(res, 200, await h.receipt(q("owner"), q("id")));

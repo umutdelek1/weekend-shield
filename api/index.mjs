@@ -47511,6 +47511,14 @@ var handlers = (d) => {
 ` : "") + hedgeSummary(m.symbol, sizing, h.leverage, fr);
     return { tx: built.tx, txBytes: built.size, sizing, fundingCost: fr, depositUsd: deposit, summary };
   };
+  const quote = async (symbol3, notionalUsd, leverage) => {
+    const h = validateHedge({ owner: "11111111111111111111111111111111", symbol: symbol3, notionalUsd, leverage }, d.cfg);
+    const m = await d.phoenix.getMarket(h.symbol);
+    const sizing = sizeHedge(h.notionalUsd, h.leverage, m.markPrice, d.cfg.slippageBps);
+    const rates = await d.phoenix.getFundingRates(h.symbol, 30).catch(() => []);
+    const fr = rates.length ? fundingCostRange(h.notionalUsd, fundingStats(rates), void 0, fundingIntervalHours(rates)) : null;
+    return { sizing, fundingCost: fr, summary: hedgeSummary(m.symbol, sizing, h.leverage, fr) };
+  };
   const positions = async (owner) => {
     if (!isPubkey(owner)) throw new ValidationError("owner must be a Solana address");
     const [t, balances] = await Promise.all([d.phoenix.getTrader(owner), d.getBalances(d.cfg.rpcUrls, owner).catch(() => [])]);
@@ -47623,7 +47631,7 @@ var handlers = (d) => {
     const s2 = await (d.status ?? txStatus)(d.cfg.rpcUrls, sig);
     return { signature: sig, ...s2, ok: s2.err === null && (s2.confirmation === "confirmed" || s2.confirmation === "finalized") };
   };
-  return { holdings, market, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, status, weekendStats, receipts, receipt, reminder };
+  return { holdings, market, quote, buildHedge, buildUnwind, buildCollateral, positions, replay, send: send2, status, weekendStats, receipts, receipt, reminder };
 };
 var limiter = (perMinute) => {
   const hits = /* @__PURE__ */ new Map();
@@ -47672,6 +47680,8 @@ var createRequestHandler = (d, opts = {}) => {
           }
           case "GET /api/weekend-stats":
             return json2(res, 200, await h.weekendStats(q("symbol"), Number(q("weeks")) || 8), 600);
+          case "GET /api/quote":
+            return json2(res, 200, await h.quote(q("symbol"), Number(q("notional")), Number(q("leverage"))), 15);
           case "GET /api/status":
             return json2(res, 200, await h.status(q("sig")));
           case "GET /api/receipts":

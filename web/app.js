@@ -20,6 +20,8 @@ function pickProvider() {
   // Solflare in-app browser injects window.solflare; fall back to the generic injected provider.
   // TODO: Wallet Standard (navigator wallets) discovery for other wallets.
   if (window.solflare?.isSolflare) return window.solflare;
+  if (window.phantom?.solana?.isPhantom) return window.phantom.solana;
+  if (window.backpack?.isBackpack) return window.backpack;
   if (window.solana) return window.solana;
   return null;
 }
@@ -104,6 +106,7 @@ async function renderHolding(el, h) {
     <label>Leverage: <b class="levV">2x</b></label>
     <input type="range" class="lev" min="1" max="${m.caps.maxLeverage}" step="0.5" value="2">
     <p class="small muted sizeTxt"></p>
+    ${h.demoUsd ? '<button class="secondary quoteBtn">Show what the hedge would look like</button><div class="summary quote" hidden></div>' : ""}
     ${h.demo ? '<p class="small muted">' + (h.demoUsd ? 'Preview of a $1,000 position with live Phoenix data. Open this page in Solflare and connect to protect xStocks you own.' : 'DEMO card: data is real, but hedging is disabled because this wallet holds no supported xStock. Weekend Shield only protects stock you own.') + '</p>' : '<button class="preview">Reduce weekend risk</button>'}
     <div class="fund" hidden></div>
     <div class="confirm" hidden>
@@ -140,6 +143,15 @@ async function renderHolding(el, h) {
   api(`/api/weekend-stats?symbol=${h.phoenix}&weeks=8`).then((r) => { stats = r; drawStats(); }).catch((e) => { statsBox.textContent = `Weekend statistics unavailable: ${e.message}`; });
   ratio.oninput = lev.oninput = () => { upd(); drawStats(); }; upd();
 
+  const qb = el.querySelector(".quoteBtn");
+  if (qb) qb.onclick = async () => {
+    try {
+      const r = await api(`/api/quote?symbol=${h.phoenix}&notional=${Math.round(notional() * 100) / 100}&leverage=${lev.value}`);
+      const box = el.querySelector(".quote");
+      box.textContent = "PREVIEW — no transaction is built.\n" + r.summary;
+      box.hidden = false;
+    } catch (e) { log(`Quote failed: ${e.message}`); }
+  };
   let pending = null;
   const previewBtn = el.querySelector(".preview");
   if (previewBtn) previewBtn.onclick = async () => {

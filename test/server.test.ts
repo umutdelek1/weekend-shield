@@ -157,3 +157,15 @@ describe("transaction status", () => {
     await expect(handlers(d).status("not-a-sig")).rejects.toThrow(/bad signature/);
   });
 });
+
+describe("wallet-free quote", () => {
+  it("returns sizing and summary without a wallet or transaction, and enforces caps", async () => {
+    const d = mkDeps();
+    const r = await handlers(d).quote("NVDA", 500, 2);
+    expect(r.summary).toMatch(/SHORT/);
+    expect(r.sizing.marginUsd).toBeCloseTo(250);
+    expect(d.phoenix.buildHedgeIxs).not.toHaveBeenCalled();
+    await expect(handlers(d).quote("NVDA", 500, 5)).rejects.toThrow(/cap/);
+    await expect(handlers(d).quote("DOGE", 500, 2)).rejects.toThrow(/allow-listed/);
+  });
+});
